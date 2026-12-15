@@ -17,6 +17,7 @@ Cookie值@User-Agent@Body参数@SMZ_TOKEN@SMZ_APP_VERSION@SMZ_ANDROID_SHELL
 
 示例:
 laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&device_name=***&page=1@app***@10.2.01@15
+laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&device_name=***&page=1@app***
 
 cron: 1 0 * * *
 new Env('林子菌签到');
