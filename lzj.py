@@ -19,8 +19,9 @@ Cookie值@User-Agent@Body参数@SMZ_TOKEN@SMZ_APP_VERSION@SMZ_ANDROID_SHELL
 laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&device_name=***&page=1@app***@10.2.01@15
 laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&device_name=***&page=1@app***
 
+Date: 2026/12/16
 cron: 1 0 * * *
-new Env('林子菌签到');
+new Env('林子菌');
 """
 
 import datetime
