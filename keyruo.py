@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 cron: 30 0 * * *
-new Env('keyruo每日签到兑换')
+new Env('keyruo')
 依赖：pip install telethon (版本>=1.36)
 
 Telegram 会话失效/第一次运行时：青龙docker运行 python3 telegram_login.py tg绑定手机号（带区号） 登录获取tg_session.session（逻辑在 tg_common.py，其他 Telegram 脚本可直接 import tg_common 复用同一会话）
@@ -15,7 +15,7 @@ tg_session.session、keyruo_auth.json默认放在脚本相同目录，可用环�
   TG_API_ID / TG_API_HASH  自己的 Telegram API 凭据（建议 https://my.telegram.org 申请；不填则用 Telegram Desktop 公开凭据）
   KEYRUO_STATE_DIR         tg_session.session / keyruo_auth.json 所在目录（默认脚本同目录）
   KEYRUO_BOT               签到机器人用户名（默认 keyruobot）
-  KEYRUO_BASE_URL          API 地址（默认 https://keyruo.com）
+  KEYRUO_BASE_URL          API 地址（默认 https://keyruo.com/api/v1）
   KEYRUO_UA                请求 User-Agent
   KEYRUO_NOTIFY            设 false 关闭青龙 sendNotify 推送
 
@@ -31,7 +31,7 @@ tg_session.session、keyruo_auth.json默认放在脚本相同目录，可用环�
 1. 用 Telethon（tg_session.session，用户自己的 Telegram 会话）打开 @keyruobot，
    点击「✅ 每日签到」按钮，读回复拿到当天的 32 位兑换码；
    如果机器人说今天已经签到过，就找今天那条签到成功消息里的兑换码。
-2. 用 keyruo_auth.json 里的 token 调 https://keyruo.com 的 API（过期自动 refresh）：
+2. 用 keyruo_auth.json 里的 token 调 https://keyruo.com/api/v1 的 API（过期自动 refresh）：
    - 先查 /redeem/history：该码已兑换过 → 报告已兑换（幂等，可安全重跑）；
    - 否则 POST /redeem 兑换，报告结果与当前余额。
 
@@ -55,7 +55,7 @@ import tg_common
 # 配置
 # ----------------------------------------------------------------------------
 BOT = os.environ.get("KEYRUO_BOT") or "keyruobot"
-BASE_URL = (os.environ.get("KEYRUO_BASE_URL") or "https://keyruo.com").rstrip("/")
+BASE_URL = (os.environ.get("KEYRUO_BASE_URL") or "https://keyruo.com/api/v1").rstrip("/")
 UA = os.environ.get("KEYRUO_UA") or (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36")
@@ -298,7 +298,7 @@ def main():
     r = asyncio.run(bot_checkin())
 
     if r["state"] == "error":
-        push("keyruo 每日签到兑换: 成功0/共1",
+        push("keyruo签到: 成功0/共1",
              f"账号: keyruo\n状态: 签到失败\n提示: {r['error']}\n----------------")
         return 1
 
@@ -322,7 +322,7 @@ def main():
         if r["state"] == "unknown" and r.get("text"):
             lines.append("原始回复：" + CODE_RE.sub(lambda m: mask_code(m.group(0)),
                                                   r["text"].replace("\n", " / "))[:200])
-        push("keyruo 每日签到兑换: 成功0/共1", "\n".join(lines) + "\n----------------")
+        push("keyruo签到: 成功0/共1", "\n".join(lines) + "\n----------------")
         return 1
 
     lines.append(f"兑换码：{mask_code(code)}（已脱敏）")
@@ -334,7 +334,7 @@ def main():
         lines.append(f"兑换：此前已兑换（{used_at}，+{entry.get('value')}），无需重复兑换")
         if bal is not None:
             lines.append(f"当前余额：{bal}")
-        push("keyruo 每日签到兑换: 成功1/共1", "\n".join(lines) + "\n----------------")
+        push("keyruo签到: 成功1/共1", "\n".join(lines) + "\n----------------")
         return 0
 
     st, j = do_redeem(code)
@@ -344,11 +344,11 @@ def main():
         lines.append(f"兑换：成功，+{d.get('value')} 积分（{d.get('type', 'balance')}）")
         if bal is not None:
             lines.append(f"当前余额：{bal}")
-        push("keyruo 每日签到兑换: 成功1/共1", "\n".join(lines) + "\n----------------")
+        push("keyruo签到: 成功1/共1", "\n".join(lines) + "\n----------------")
         return 0
     msg = str(j.get("message") or j.get("error") or j.get("raw") or j)
     lines.append(f"兑换：失败（HTTP {st}）{msg[:200]}")
-    push("keyruo 每日签到兑换: 成功0/共1", "\n".join(lines) + "\n----------------")
+    push("keyruo签到: 成功0/共1", "\n".join(lines) + "\n----------------")
     return 1
 
 
