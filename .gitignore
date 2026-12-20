@@ -1,0 +1,28 @@
+# Telegram 会话与登录态（敏感，勿提交）
+*.session
+*.session-journal
+tg_session*
+
+# 各脚本状态/缓存文件（含 Cookie、token、兑换码）
+keyruo_auth.json
+enshan_cookies.json
+enshan_cache.json
+pokemon_renew_state.json
+ssrdog_next_checkin.txt
+productsCookie.json
+*_state.json
+*_cache.json
+*_cookies.json
+
+# 环境与密钥
+.env
+*.env
+
+# Python
+__pycache__/
+*.pyc
+
+# 备份与临时文件
+*.bak
+*.tmp
+*.log
