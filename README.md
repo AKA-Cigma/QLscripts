@@ -5,7 +5,7 @@
 
 - 拉库命令
 
-  - 可以直链github/国外机:   `ql repo https://github.com/AKA-Cigma/QLscripts.git`
+  - 可以直链github/国外机:   `ql repo https://github.com/AKA-Cigma/QLscripts.git "" "" "tg_common.py|telegram_login.py|notify.js" "main" "py|js"`
 
 # 特别声明
 
