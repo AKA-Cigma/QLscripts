@@ -275,6 +275,50 @@ def normalize_credits(point=None, coin=None, contribution=None):
     }
 
 
+COOKIE_STORE_FILE = os.environ.get(
+    'ENSHAN_COOKIE_FILE',
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), 'enshan_cookies.json'),
+)
+
+
+def _cookie_fingerprint(cookie):
+    return hashlib.sha256(cookie.encode()).hexdigest()[:16]
+
+
+def load_saved_cookie(index, env_cookie):
+    """读取上次运行保存的续期 Cookie；环境变量 Cookie 已更换时不用旧存档。"""
+    try:
+        with open(COOKIE_STORE_FILE, 'r', encoding='utf-8') as f:
+            store = json.load(f)
+        entry = store.get(str(index)) or {}
+        if entry.get('base') == _cookie_fingerprint(env_cookie) and entry.get('cookie'):
+            return entry['cookie']
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def save_cookie(index, env_cookie, cookie):
+    """保存服务器续期后的 Cookie（0600），下次优先使用，延长登录态。"""
+    try:
+        try:
+            with open(COOKIE_STORE_FILE, 'r', encoding='utf-8') as f:
+                store = json.load(f)
+        except (OSError, ValueError):
+            store = {}
+        store[str(index)] = {'base': _cookie_fingerprint(env_cookie),
+                             'cookie': cookie,
+                             'saved_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+        tmp = COOKIE_STORE_FILE + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(store, f, ensure_ascii=False)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, COOKIE_STORE_FILE)
+        print('💾 已保存续期 Cookie，下次优先使用')
+    except OSError as e:
+        print(f'⚠️ 续期 Cookie 保存失败: {e}')
+
+
 def load_cache():
     try:
         with open(CACHE_FILE, 'r', encoding='utf-8') as f:
@@ -469,7 +513,9 @@ def solve_acw_sc_v2(arg1):
 class EnShanSigner:
     name = "恩山论坛"
 
-    def __init__(self, cookie: str, index: int = 1, user_agent: str = None):
+    def __init__(self, cookie: str, index: int = 1, user_agent: str = None,
+                 env_cookie: str = None):
+        self.env_cookie = env_cookie or cookie
         self.cookie = strip_waf_cookies(cookie)
         self.user_agent = user_agent or USER_AGENT
         self.headers = {**HEADERS, 'User-Agent': self.user_agent}
@@ -1160,6 +1206,8 @@ class EnShanSigner:
             }
 
         login_success, login_msg = self.daily_login()
+        if login_success:
+            save_cookie(self.index, self.env_cookie, self.cookie)
         if not login_success:
             err = f"登录失败: {login_msg}"
             return {
@@ -1341,8 +1389,17 @@ def main():
         ua_tag = re.search(r'Chrome/([\d.]+)', ua or '')
         print(f"🧭 账号{index + 1} UA: {'Chrome/' + ua_tag.group(1) if ua_tag else ('自定义' if ua else '默认')}")
         try:
-            signer = EnShanSigner(cookie, index + 1, user_agent=ua)
+            saved = load_saved_cookie(index + 1, cookie)
+            signer = EnShanSigner(saved or cookie, index + 1, user_agent=ua,
+                                  env_cookie=cookie)
+            if saved:
+                print(f"💾 账号{index + 1} 使用上次保存的续期 Cookie")
             res = signer.main()
+            if saved and not res.get("success") and "Cookie已失效" in res.get("msg", ""):
+                print(f"↩️ 账号{index + 1} 存档 Cookie 已失效，回落环境变量 Cookie 重试")
+                signer = EnShanSigner(cookie, index + 1, user_agent=ua,
+                                      env_cookie=cookie)
+                res = signer.main()
             results.append(res)
 
         except Exception as e:
