@@ -20,8 +20,8 @@
     asyncio.run(work())
 
 重新登录（会话失效时手动跑一次）：
-    python3 tg_common.py login tg绑定手机号   # 手机号含区号
-    python3 telegram_login.py tg绑定手机号    # 等价入口
+    python3 tg_common.py login "tg绑定手机号"   # 手机号含区号
+    python3 telegram_login.py "tg绑定手机号"    # 等价入口
 
 环境变量（全部可选）：
     TG_API_ID / TG_API_HASH  自己的 Telegram API 凭据（https://my.telegram.org 申请；
@@ -50,7 +50,7 @@ SESSION_DIR = (os.environ.get("TG_SESSION_DIR")
                or os.environ.get("KEYRUO_STATE_DIR") or HERE)
 DEFAULT_SESSION = os.environ.get("TG_SESSION_NAME") or "tg_session"
 
-LOGIN_HINT = ("Telegram 会话已失效：请运行 `python3 tg_common.py login tg绑定手机号` "
+LOGIN_HINT = ("Telegram 会话已失效：请运行 `python3 tg_common.py login \"tg绑定手机号\"` "
               "重新登录生成 session 文件")
 
 
