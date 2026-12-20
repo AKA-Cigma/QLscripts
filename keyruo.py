@@ -5,7 +5,7 @@ cron: 30 0 * * *
 new Env('keyruo')
 依赖：pip install telethon (版本>=1.36)
 
-Telegram 会话失效/第一次运行时：青龙docker运行 python3 telegram_login.py tg绑定手机号（带区号） 登录获取tg_session.session（逻辑在 tg_common.py，其他 Telegram 脚本可直接 import tg_common 复用同一会话）
+Telegram 会话失效/第一次运行时：青龙docker运行 python3 telegram_login.py "tg绑定手机号"（带区号） 登录获取tg_session.session（逻辑在 tg_common.py，其他 Telegram 脚本可直接 import tg_common 复用同一会话）
 keyruo auth_token获取：在自己浏览器登录 keyruo.com →F12 Console 执行
   copy(JSON.stringify({auth_token:localStorage.getItem('auth_token'),refresh_token:localStorage.getItem('refresh_token'),token_expires_at:localStorage.getItem('token_expires_at')}))
   把结果覆盖保存为 `keyruo_auth.json`。 
