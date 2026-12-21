@@ -13,7 +13,13 @@ cron: 40 0,12 * * *
 new Env('GLaDOS');
 """
 
-import requests
+try:
+    # curl_cffi 模拟 Chrome TLS 指纹，过 Cloudflare 概率更高（青龙依赖里装 curl_cffi）
+    from curl_cffi import requests
+    IMPERSONATE = "chrome"
+except ImportError:
+    import requests
+    IMPERSONATE = None
 import json
 import os
 import logging
@@ -42,9 +48,43 @@ EXCHANGE_URL = "https://glados.cloud/api/user/exchange"
 HEADERS_TEMPLATE = {
     'referer': 'https://glados.cloud/console/checkin',
     'origin': "https://glados.cloud",
-    'user-agent': "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/102.0.0.0 Safari/537.36",
+    # UA 必须与 cf_clearance 绑定时的浏览器一致才有效；旧版 Chrome/102 与
+    # 现行浏览器对不上，反而触发 Cloudflare 验证，统一用现行版本
+    'user-agent': "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+    'sec-ch-ua': '"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'accept': 'application/json, text/plain, */*',
+    'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
     'content-type': 'application/json;charset=UTF-8'
 }
+
+# cf_clearance/__cf_bm 绑定取 Cookie 时的 IP+UA，青龙出口 IP 不同必然失效，
+# 带上反而触发验证；只保留登录态 koa:sess 等业务 Cookie
+CF_COOKIE_NAMES = {'cf_clearance', '__cf_bm', '_cfuvid'}
+
+
+def strip_cf_cookies(cookie_str):
+    kept = []
+    for part in cookie_str.split(';'):
+        part = part.strip()
+        if not part:
+            continue
+        name = part.split('=', 1)[0].strip()
+        if name not in CF_COOKIE_NAMES:
+            kept.append(part)
+    return '; '.join(kept)
+
+
+def is_cf_challenge(response):
+    if response is None:
+        return False
+    if response.headers.get('cf-mitigated') == 'challenge':
+        return True
+    if response.status_code in (403, 503):
+        text = (response.text or '')[:2000].lower()
+        return 'just a moment' in text or 'challenge-platform' in text or 'cf_chl' in text
+    return False
 
 # 兑换计划映射
 # Key: 用户在环境变量中配置的值 (#100, #off 等)
@@ -128,26 +168,33 @@ def make_request(url: str, method: str, headers: Dict[str, str], data: Optional[
     发送网络请求，包含重试机制
     """
     session_headers = headers.copy()
-    session_headers['cookie'] = cookies
+    session_headers['cookie'] = strip_cf_cookies(cookies)
     
     max_retries = 3
     delay = 2
 
     for attempt in range(1, max_retries + 1):
         try:
+            kwargs = {'headers': session_headers, 'timeout': 15}
+            if IMPERSONATE:
+                kwargs['impersonate'] = IMPERSONATE
             if method.upper() == 'POST':
-                response = requests.post(url, headers=session_headers, data=json.dumps(data), timeout=10)
+                response = requests.post(url, data=json.dumps(data), **kwargs)
             elif method.upper() == 'GET':
-                response = requests.get(url, headers=session_headers, timeout=10)
+                response = requests.get(url, **kwargs)
             else:
                 return None
 
+            if is_cf_challenge(response):
+                # 被 Cloudflare 拦时重试只会加重风控，立即停并明确报告
+                logger.warning(f"请求 {url} 被 Cloudflare 验证拦截（状态码 {response.status_code}），停止重试。")
+                return response
             if response.ok:
                 return response
             else:
                 logger.warning(f"请求 {url} 失败 (第 {attempt}/{max_retries} 次)，状态码 {response.status_code}。")
         
-        except requests.exceptions.RequestException as e:
+        except Exception as e:
             logger.error(f"网络请求异常 (第 {attempt}/{max_retries} 次): {e}")
 
         # 如果不是最后一次尝试，等待后重试
@@ -171,6 +218,8 @@ def checkin_and_process(cookie: str, exchange_plan: Optional[str]) -> Tuple[str,
     checkin_response = make_request(CHECKIN_URL, 'POST', HEADERS_TEMPLATE, {"token": "glados.cloud"}, cookies=cookie)
     if not checkin_response:
         return status_msg, points_gained, remaining_days, remaining_points, "接口请求失败", email
+    if is_cf_challenge(checkin_response):
+        return "Cloudflare验证拦截", points_gained, remaining_days, remaining_points, "无兑换", email
 
     try:
         checkin_data = checkin_response.json()
