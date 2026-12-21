@@ -2,9 +2,11 @@
 # -*- coding: utf-8 -*-
 """
 cron: 50 0 * * *
-new Env('NBAPI')
+new Env('NBAPI签到')
 
 nbapi.moyuhut.top（Sub2API）每日签到：
+POST /api/v1/user/daily-checkin/claim（Bearer auth_token，空 body）。
+
 环境变量（青龙「环境变量」里设置）：
   NBAPI_TOKENS          auth_token，多账号 & 或换行分隔（必填）
                         浏览器登录后 F12 控制台 localStorage.getItem('auth_token') 取
@@ -137,7 +139,7 @@ def main():
             mst, me = call("GET", "/api/v1/auth/me?timezone=Asia%2FShanghai", access)
             if mst == 200:
                 bal = describe(me)
-                if bal:
+                if bal and bal not in info:
                     info = f"{info}，{bal}" if info else bal
         success += bool(ok)
         line = f"{'✅' if ok else '❌'} 账号{i}：{info or ('签到成功' if ok else f'HTTP {st}')}"
