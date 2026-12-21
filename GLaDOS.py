@@ -7,6 +7,7 @@ Author: Gemini & AKA-Cigma
 功能：GLaDOS自动签到、积分查询、自动积分兑换
 抓电脑网页端GLaDOS签到页面请求头的完整cookie填到环境变量'GR_COOKIE'里，多账号&连接或者新建
 默认500积分换100天，要改的话环境变量GR_COOKIE在账号cookie后#连接：100-100积分换10天，200-200积分换30天，500-500积分换100天，off-关闭自动兑换
+安装依赖：curl_cffi
 示例：koa:sess=...#off&koa:sess=...#500&koa:sess=...
 Date: 2026/01/31
 cron: 40 0,12 * * *
