@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 cron: 50 0 * * *
-new Env('NBAPI签到')
+new Env('NBAPI')
 
 nbapi.moyuhut.top（Sub2API）每日签到：
 POST /api/v1/user/daily-checkin/claim（Bearer auth_token，空 body）。
