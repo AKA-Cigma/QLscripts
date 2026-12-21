@@ -5,6 +5,8 @@ tg_session*
 
 # 各脚本状态/缓存文件（含 Cookie、token、兑换码）
 keyruo_auth.json
+nbapi_auth.json
+*_auth.json
 enshan_cookies.json
 enshan_cache.json
 pokemon_renew_state.json
