@@ -570,9 +570,12 @@ class EnShanSigner:
             'loginsubmit': 'true',
         }
         try:
+            headers = self._get_clearance_headers()
+            headers['Referer'] = login_url
+            headers['Content-Type'] = 'application/x-www-form-urlencoded'
             resp = self.session.post(
                 f'{BASE_URL}/member.php?mod=logging&action=login&loginsubmit=yes&inajax=1',
-                data=data, timeout=25)
+                data=data, headers=headers, timeout=25)
         except Exception as e:
             print(f'⚠️ 自动登录请求异常: {type(e).__name__}')
             return False
