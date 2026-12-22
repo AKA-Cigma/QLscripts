@@ -558,23 +558,24 @@ class EnShanSigner:
         if 'seccode' in html or 'captcha' in html.lower():
             print('⚠️ 登录页要求验证码，自动登录无法继续，请手动更新 Cookie')
             return False
+        # 登录表单 action 带 loginhash，缺了服务端直接判登录失败（实测）
+        lh = re.search(r'loginhash=([A-Za-z0-9]+)', html)
+        loginhash = lh.group(1) if lh else ''
         data = {
             'formhash': formhash,
             'referer': f'{BASE_URL}/forum.php',
-            'loginfield': 'username',
             'username': username,
             'password': password,
             'questionid': '0',
             'answer': '',
             'cookietime': '2592000',
-            'loginsubmit': 'true',
         }
         try:
             headers = self._get_clearance_headers()
             headers['Referer'] = login_url
             headers['Content-Type'] = 'application/x-www-form-urlencoded'
             resp = self.session.post(
-                f'{BASE_URL}/member.php?mod=logging&action=login&loginsubmit=yes&inajax=1',
+                f'{BASE_URL}/member.php?mod=logging&action=login&loginsubmit=yes&inajax=1&loginhash={loginhash}',
                 data=data, headers=headers, timeout=25)
         except Exception as e:
             print(f'⚠️ 自动登录请求异常: {type(e).__name__}')
