@@ -9,6 +9,7 @@ Author: Muse & AKA-Cigma
 #或&& 连接多个账号，每个账号可用不同 UA
 单账号无 UA 时可只写 Cookie（用默认 UA）；UA 留空写成 Cookie@ 亦可。
 变量名：ENSHAN_COOKIE = Cookie1@UA1#Cookie2@UA2
+可选 ENSHAN_ACCOUNT = 用户名###密码（多账号 &&& 分隔，与 Cookie 账号一一对应）：Cookie 失效时自动账号密码重登
 可选：ENSHAN_PROBE_SIGN=true 探测签到插件是否恢复（默认关，插件已关闭）
       ENSHAN_KEEP_WAF_COOKIE=true 保留 Cookie 里的 WAF 凭据（默认剔除）
       ENSHAN_RANDOM_DELAY=秒 启动前随机延迟上限（默认 0，每天一次无需设置）
@@ -541,6 +542,48 @@ class EnShanSigner:
         self.cache_key = None
         self.cache_entry = None
         self.cache_verdict = None
+
+    def login_with_password(self, username, password):
+        """Cookie 失效时账号密码重登（Discuz 登录表单，cookietime 拉满）。
+        成功返回 True 并更新 self.cookie；遇验证码/滑块立即停，不连打。"""
+        login_url = f'{BASE_URL}/member.php?mod=logging&action=login'
+        ok, msg, html = self._pass_waf(login_url)
+        if not ok:
+            print(f'⚠️ 自动登录取登录页失败: {msg}')
+            return False
+        formhash = self._extract_formhash(html)
+        if not formhash:
+            print('⚠️ 自动登录未取到 formhash')
+            return False
+        if 'seccode' in html or 'captcha' in html.lower():
+            print('⚠️ 登录页要求验证码，自动登录无法继续，请手动更新 Cookie')
+            return False
+        data = {
+            'formhash': formhash,
+            'referer': f'{BASE_URL}/forum.php',
+            'loginfield': 'username',
+            'username': username,
+            'password': password,
+            'questionid': '0',
+            'answer': '',
+            'cookietime': '2592000',
+            'loginsubmit': 'true',
+        }
+        try:
+            resp = self.session.post(
+                f'{BASE_URL}/member.php?mod=logging&action=login&loginsubmit=yes&inajax=1',
+                data=data, timeout=25)
+        except Exception as e:
+            print(f'⚠️ 自动登录请求异常: {type(e).__name__}')
+            return False
+        self._merge_response_cookies(resp)
+        text = resp.text or ''
+        if '_auth=' in self.cookie and ('succeed' in text or '欢迎' in text or resp.status_code == 200):
+            # 以 auth 是否更新为准，最终由重跑签到验证 uid
+            print('🔑 自动登录请求已提交，重跑签到验证')
+            return True
+        print('⚠️ 自动登录未成功（可能密码错误或需验证码）')
+        return False
 
     def _sync_cookie_header(self):
         self.session.headers['Cookie'] = self.cookie
@@ -1400,6 +1443,16 @@ def main():
                 signer = EnShanSigner(cookie, index + 1, user_agent=ua,
                                       env_cookie=cookie)
                 res = signer.main()
+            if not res.get("success") and "Cookie已失效" in res.get("msg", ""):
+                accounts_env = [a.strip() for a in
+                                os.environ.get('ENSHAN_ACCOUNT', '').split('&&&') if a.strip()]
+                if index < len(accounts_env) and '###' in accounts_env[index]:
+                    username, password = accounts_env[index].split('###', 1)
+                    print(f"🔑 账号{index + 1} Cookie 已失效，尝试账号密码自动登录")
+                    signer = EnShanSigner(cookie, index + 1, user_agent=ua,
+                                          env_cookie=cookie)
+                    if signer.login_with_password(username.strip(), password.strip()):
+                        res = signer.main()
             results.append(res)
 
         except Exception as e:
