@@ -578,7 +578,12 @@ class EnShanSigner:
             return False
         self._merge_response_cookies(resp)
         text = resp.text or ''
-        if '_auth=' in self.cookie and ('succeed' in text or '欢迎' in text or resp.status_code == 200):
+        # 登录接口 inajax 返回 XML，CDATA 里是结果文案，打出来定位失败原因
+        m = re.search(r'<!\[CDATA\[(.*?)\]\]>', text, re.S)
+        snippet = re.sub(r'<[^>]+>', ' ', m.group(1) if m else text)
+        snippet = re.sub(r'\s+', ' ', snippet).strip()[:200]
+        print(f'🔍 登录响应: {snippet}')
+        if '_auth=' in self.cookie and ('succeed' in text or '欢迎' in text):
             # 以 auth 是否更新为准，最终由重跑签到验证 uid
             print('🔑 自动登录请求已提交，重跑签到验证')
             return True
