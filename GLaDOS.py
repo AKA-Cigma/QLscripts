@@ -22,6 +22,7 @@ except ImportError:
     import requests
     IMPERSONATE = None
 import json
+import hashlib
 import os
 import logging
 import datetime
@@ -41,6 +42,7 @@ ENV_COOKIES_KEY = "GR_COOKIE"
 
 # API URLs
 CHECKIN_URL = "https://glados.cloud/api/user/checkin"
+CHECKIN_CHALLENGE_URL = "https://glados.cloud/api/user/checkin/challenge"
 STATUS_URL = "https://glados.cloud/api/user/status"
 POINTS_URL = "https://glados.cloud/api/user/points"
 EXCHANGE_URL = "https://glados.cloud/api/user/exchange"
@@ -59,6 +61,9 @@ HEADERS_TEMPLATE = {
     'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
     'content-type': 'application/json;charset=UTF-8'
 }
+# 设备校验要求 UA 与登录浏览器一致，可用 GR_USER_AGENT 填登录浏览器的 navigator.userAgent
+if os.environ.get('GR_USER_AGENT'):
+    HEADERS_TEMPLATE['user-agent'] = os.environ['GR_USER_AGENT']
 
 # cf_clearance/__cf_bm 绑定取 Cookie 时的 IP+UA，青龙出口 IP 不同必然失效，
 # 带上反而触发验证；只保留登录态 koa:sess 等业务 Cookie
@@ -215,8 +220,22 @@ def checkin_and_process(cookie: str, exchange_plan: Optional[str]) -> Tuple[str,
     exchange_msg = "无兑换"
     email = "未知账号"
     
-    # 1. 签到
-    checkin_response = make_request(CHECKIN_URL, 'POST', HEADERS_TEMPLATE, {"token": "glados.cloud"}, cookies=cookie)
+    # 1. 签到（新版 challenge 协议：取 nonce -> 等 2.5s -> proof=sha256(nonce.glados-observe-v1)）
+    payload = {"token": "glados.cloud"}
+    challenge_resp = make_request(CHECKIN_CHALLENGE_URL, 'GET', HEADERS_TEMPLATE, cookies=cookie)
+    if challenge_resp is not None and not is_cf_challenge(challenge_resp):
+        try:
+            challenge = challenge_resp.json()
+            if challenge.get('code') == 0 and challenge.get('nonce'):
+                nonce = str(challenge['nonce'])
+                time.sleep(2.5)
+                payload['nonce'] = nonce
+                payload['proof'] = hashlib.sha256(
+                    f"{nonce}.glados-observe-v1".encode('utf-8')).hexdigest()
+                logger.info('已获取签到 challenge，使用新版协议提交')
+        except Exception:
+            logger.warning('签到 challenge 响应异常，回退旧协议')
+    checkin_response = make_request(CHECKIN_URL, 'POST', HEADERS_TEMPLATE, payload, cookies=cookie)
     if not checkin_response:
         return status_msg, points_gained, remaining_days, remaining_points, "接口请求失败", email
     if is_cf_challenge(checkin_response):
