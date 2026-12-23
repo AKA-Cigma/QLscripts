@@ -3,7 +3,7 @@
 """
 功能：吾爱破解自动签到（Python 版，curl_cffi TLS 模拟 Chrome 过网宿 WAF）
 网页端 F12 抓 cookie 填到环境变量 'WUAI_COOKIE'，多账号 &、@@ 或换行分隔
-依赖：curl_cffi（青龙容器已内置 0.17.1；缺失时回退 requests，WAF 可能不过）
+依赖：curl_cffi（缺失时回退 requests，WAF 可能不过）
 cron: 1 9 * * *
 new Env('吾爱破解');
 """
