@@ -550,6 +550,10 @@ async function checkInSingleAccount(index, rawCk) {
                 'Sec-Fetch-Site': 'same-origin'
             });
             const applyHtml = applyRes.body || '';
+            const applyText = decodeGarbledGbk(
+                applyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+            );
+            $.info(`[${index}] apply 响应: status=${applyRes.statusCode}, len=${applyHtml.length}, 摘要: ${applyText.slice(0, 200)}`);
 
             if (applyHtml.match(/(恭喜您|任务已完成|ÒÑÍê³É)/)) {
                 msg = '签到成功 🎉';
@@ -571,10 +575,11 @@ async function checkInSingleAccount(index, rawCk) {
                 const plainText = decodeGarbledGbk(
                     drawHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
                 );
-                $.debug(
+                $.info(
                     `[${index}] draw 请求响应: status=${drawRes.statusCode}, len=${drawHtml.length}` +
                     (locHeader ? `, location=${locHeader}` : '')
                 );
+                $.info(`[${index}] draw 纯文本摘要: ${plainText.slice(0, 200)}`);
                 $.debug(`[${index}] draw 纯文本摘要: ${plainText.slice(0, 300)}`);
                 $.debug(`[${index}] draw 原始 HTML 片段: ${drawHtml.slice(0, 800)}`);
 
