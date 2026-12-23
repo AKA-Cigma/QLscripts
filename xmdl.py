@@ -4,7 +4,7 @@
 项目名称: AKA-Cigma / QLscripts
 Author: AKA-Cigma
 功能：熊猫代理自动签到
-注册地址: http://www.xiongmaodaili.com?invitationCode=FE66C96A-C72F-48AC-819B-079152005E4F
+注册地址: https://www.xiongmaodaili.com?invitationCode=FE66C96A-C72F-48AC-819B-079152005E4F
 账号#密码填到环境变量'xmdlck'里，多账号&连接
 Date: 2024/09/25
 cron: 7 0 * * *
@@ -27,11 +27,11 @@ if accounts is None:
 accounts_list = accounts.split('&')
 print(f"获取到 {len(accounts_list)} 个账号\n")
 
-urls = ["http://www.xiongmaodaili.com/xiongmao-web/user/login",
-    "http://www.xiongmaodaili.com/xiongmao-web/points/getSignInDay",
-    "http://www.xiongmaodaili.com/xiongmao-web/points/getSignInDayTime",
-    "http://www.xiongmaodaili.com/xiongmao-web/points/receivePoints?signInDay=",
-    "http://www.xiongmaodaili.com/xiongmao-web/points/getUserPoints",
+urls = ["https://www.xiongmaodaili.com/xiongmao-web/user/login",
+    "https://www.xiongmaodaili.com/xiongmao-web/points/getSignInDay",
+    "https://www.xiongmaodaili.com/xiongmao-web/points/getSignInDayTime",
+    "https://www.xiongmaodaili.com/xiongmao-web/points/receivePoints?signInDay=",
+    "https://www.xiongmaodaili.com/xiongmao-web/points/getUserPoints",
 ]
 
 headers = {
@@ -39,8 +39,8 @@ headers = {
         "Proxy-Connection": "keep-alive",
         "Accept": "application/json, text/plain, */*",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36",
-        "Origin": "http://www.xiongmaodaili.com",
-        "Referer": "http://www.xiongmaodaili.com/",
+        "Origin": "https://www.xiongmaodaili.com",
+        "Referer": "https://www.xiongmaodaili.com/",
         "Accept-Encoding": "gzip, deflate",
         "Accept-Language": "zh-CN,zh;q=0.9",
     }
@@ -65,7 +65,7 @@ for i, account in enumerate(accounts_list, start=1):
         headers=headers,
         data=encoded,
         cookies={"invitationCode": "FE66C96A-C72F-48AC-819B-079152005E4F"},
-        verify=False,
+        verify=True,
     )
     if data and data.json()["code"] == "0":
         cookies = data.cookies
@@ -80,7 +80,7 @@ for i, account in enumerate(accounts_list, start=1):
         urls[1],
         headers=headers,
         cookies=cookies,
-        verify=False,
+        verify=True,
     )
     if data and data.json()["code"] == "0":
         if data.json()["obj"][0]["status"] == 1:
@@ -99,7 +99,7 @@ for i, account in enumerate(accounts_list, start=1):
         urls[2],
         headers=headers,
         cookies=cookies,
-        verify=False,
+        verify=True,
     )
     if data and data.json()["code"] == "0":
         pass
@@ -112,7 +112,7 @@ for i, account in enumerate(accounts_list, start=1):
         urls[3] + str(data.json()["obj"] + 1),
         headers=headers,
         cookies=cookies,
-        verify=False,
+        verify=True,
     )
     if data and data.json()["msg"] == "领取成功！":
         result.append(f"账号{i}签到成功！\n")
@@ -124,7 +124,7 @@ for i, account in enumerate(accounts_list, start=1):
         urls[4],
         headers=headers,
         cookies=cookies,
-        verify=False,
+        verify=True,
     )
     if data and data.json()["code"] == "0":
         result.append(f"当前积分：{data.json()['obj']}\n")
