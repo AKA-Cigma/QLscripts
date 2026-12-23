@@ -410,7 +410,7 @@ async function bypassWaf(currentUrl, htmlContent) {
                 'Sec-Fetch-Site': 'same-origin',
                 'X-Requested-With': 'XMLHttpRequest'
             });
-            $.debug(`WAF 验证响应 (${attempt}/3): status=${res.statusCode}, body=${res.body}`);
+            $.info(`WAF 验证响应 (${attempt}/3): status=${res.statusCode}, body=${String(res.body).slice(0, 80)}, cookie字段=${Object.keys(parseCookies(cookie)).join(',')}`);
             if (res.statusCode === 200 && (res.body.toLowerCase().includes('ok') || !isWafPage(res.body))) {
                 return true;
             }
