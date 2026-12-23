@@ -436,7 +436,12 @@ function runChallengeInVm(html) {
                     createElement: (t) => t === 'canvas' ? canvas : { style: {} },
                     documentElement: {}, body: {}, cookie: ''
                 },
-                localStorage: {}, sessionStorage: {}, indexedDB: {}
+                localStorage: {}, sessionStorage: {}, indexedDB: {},
+                addEventListener: (ev, fn) => { try { fn(); } catch (_) {} },
+                requestAnimationFrame: (fn) => setTimeout(() => fn(Date.now()), 16),
+                getComputedStyle: () => ({}),
+                matchMedia: () => ({ matches: false, addEventListener() {} }),
+                history: {}, performance: { now: () => Date.now() },
             };
             sandbox.window = sandbox;
             sandbox.self = sandbox;
@@ -445,7 +450,7 @@ function runChallengeInVm(html) {
             for (const code of scripts) {
                 try { vm.runInContext(code, sandbox, { timeout: 5000 }); } catch (e) { $.warn(`vm 挑战脚本执行异常: ${e.message}`); }
             }
-            setTimeout(() => resolve(captured), 2500);
+            setTimeout(() => resolve(captured), 6000);
         } catch (_) {
             resolve(null);
         }
