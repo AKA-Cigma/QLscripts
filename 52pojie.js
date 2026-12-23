@@ -443,15 +443,45 @@ async function bypassObfuscatedWaf(currentUrl, htmlContent) {
     return httpGet(url, { Referer: currentUrl });
 }
 
+function classifyWafPage(html) {
+    if (!html) return 'empty';
+    if (html.includes('waf_text_captcha')) return 'text-captcha';
+    if (html.includes('wzwsquestion')) return 'plain';
+    if (html.includes('/WZWSRE')) return 'obfuscated';
+    if (html.includes('Please enable JavaScript')) return 'unknown-challenge';
+    return 'real-page';
+}
+
+function logWafDiagnostics(tag, html) {
+    const body = html || '';
+    $.info(`${tag}: 类型=${classifyWafPage(body)}, len=${body.length}, cookie字段=${Object.keys(parseCookies(cookie)).join(',')}`);
+    if ($.isNode() && typeof process !== 'undefined' && process.env.WUAI_SAVE_CHALLENGE === '1') {
+        try {
+            require('fs').writeFileSync('challenge.html', body);
+            $.info('已保存挑战页到 challenge.html');
+        } catch (e) { $.warn(`保存挑战页失败: ${e.message || e}`); }
+    }
+    // 提取失败时打印关键锚点附近片段，看变量布局与样本的差异（不含账号凭据）
+    for (const anchorText of ['/WZWSRE', "'GET'", "'POST'", 'wzwsquestion']) {
+        const idx = body.indexOf(anchorText);
+        if (idx > -1) {
+            $.info(`片段[${anchorText}]: ${body.slice(Math.max(0, idx - 40), idx + 160).replace(/\s+/g, ' ')}`);
+            break;
+        }
+    }
+}
+
 async function bypassWaf(currentUrl, htmlContent) {
     const params = extractWafParams(htmlContent);
     if (!params) {
         const res = await bypassObfuscatedWaf(currentUrl, htmlContent);
         if (res) {
             $.info(`混淆版 WAF 求解响应: status=${res.statusCode}, len=${(res.body || '').length}, 仍为挑战页=${isWafPage(res.body)}`);
+            if (isWafPage(res.body)) logWafDiagnostics('求解后页面', res.body);
             return { res };
         }
         $.warn('WAF 挑战页参数提取失败（明文与混淆版均未识别，出口 IP 可能被风控）');
+        logWafDiagnostics('提取失败页面', htmlContent);
         return false;
     }
     $.info(`成功提取 WAF 参数: question=${params.question}, factor=${params.factor}, 码表长度=${params.base64Chars.length}`);
