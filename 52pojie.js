@@ -461,6 +461,12 @@ async function bypassWaf(currentUrl, htmlContent) {
     const params = extractWafParams(htmlContent);
     if (!params) {
         $.info('明文参数提取失败，改用 vm 执行混淆挑战脚本捕获验证请求...');
+        if ($.isNode() && process.env.WUAI_SAVE_CHALLENGE) {
+            try {
+                require('fs').writeFileSync('challenge.html', htmlContent);
+                $.info('已保存混淆挑战页到 challenge.html');
+            } catch (e) { $.warn(`保存挑战页失败: ${e.message}`); }
+        }
         const captured = await runChallengeInVm(htmlContent);
         if (!captured || !captured.body) {
             $.error('vm 执行挑战脚本未捕获到验证请求');
