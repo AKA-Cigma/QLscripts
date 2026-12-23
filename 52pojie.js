@@ -391,7 +391,8 @@ function httpPost(url, body, extraHeaders = {}) {
 async function bypassWaf(currentUrl, htmlContent) {
     const params = extractWafParams(htmlContent);
     if (!params) {
-        $.error('检测到 WAF 特征但提取动态参数失败！');
+        const idx = htmlContent.indexOf('wzws');
+        $.error(`检测到 WAF 特征但提取动态参数失败！len=${htmlContent.length} wzws位置=${idx} 片段=${idx >= 0 ? htmlContent.slice(idx, idx + 220) : htmlContent.slice(0, 220)}`);
         return false;
     }
     $.info(`成功提取 WAF 参数: question=${params.question}, factor=${params.factor}, 码表长度=${params.base64Chars.length}`);
