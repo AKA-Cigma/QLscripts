@@ -406,10 +406,17 @@ function httpPost(url, body, extraHeaders = {}) {
 // 方法为 post 时改为向同一 URL 表单 POST（字段来自 base64 解码 Q 的 JSON）
 function extractObfuscatedWafParams(html) {
     const mRet = /['"](\/WZWSRE[A-Za-z0-9+/=]+)['"]/.exec(html);
-    const mFC = /(?:var\s+)?\w+\s*=\s*['"]([^'"]{4,32})['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"](\d+)['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"](?:GET|POST|get|post)['"]/.exec(html);
+    const mFC = /(?:var\s+)?\w+\s*=\s*['"]([^'"]{4,32})['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"](\d{2,6})['"]/.exec(html);
     const mTail = /(?:var\s+)?\w+\s*=\s*['"](GET|POST|get|post)['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"]([^'"]*)['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"]([^'"]*)['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"]([0-9a-fA-F]{32,})['"]/.exec(html);
-    if (!mRet || !mFC || !mTail) return null;
-    return { ret: mRet[1], f: mFC[1], c: parseInt(mFC[2], 10), method: mTail[1].toLowerCase(), q: mTail[2], verify: mTail[4] };
+    if (!mRet || !mFC) return null;
+    if (mTail) {
+        return { ret: mRet[1], f: mFC[1], c: parseInt(mFC[2], 10), method: mTail[1].toLowerCase(), q: mTail[2], verify: mTail[4] };
+    }
+    // 布局变体：p/Q/M/Y 被其他代码隔开，分别找方法与 verify 令牌
+    const mMethod = /(?:var\s+)?\w+\s*=\s*['"](GET|POST|get|post)['"]/.exec(html);
+    const mVerify = /(?:var\s+)?\w+\s*=\s*['"]([0-9a-fA-F]{64,})['"]/.exec(html);
+    if (!mMethod || !mVerify) return null;
+    return { ret: mRet[1], f: mFC[1], c: parseInt(mFC[2], 10), method: mMethod[1].toLowerCase(), q: '', verify: mVerify[1] };
 }
 
 async function bypassObfuscatedWaf(currentUrl, htmlContent) {
@@ -423,7 +430,7 @@ async function bypassObfuscatedWaf(currentUrl, htmlContent) {
         hostname: 'www.52pojie.cn', scheme: 'https', verify: params.verify
     }), 'utf8').toString('base64');
     const url = `${baseURL}${params.ret}?wzwschallenge=${challenge}&wzwsinfos=${infos}`;
-    $.info(`混淆版 WAF 挑战已解析: 方法=${params.method}, 正在提交 answer 求解...`);
+    $.info(`混淆版 WAF 挑战已解析: 方法=${params.method}, F长度=${params.f.length}, C=${params.c}, Y前缀=${params.verify.slice(0, 8)}, answer=${answer}, cookie字段=${Object.keys(parseCookies(cookie)).join(',')}, 正在提交求解...`);
     if (params.method === 'post') {
         let fields = {};
         try { fields = JSON.parse(Buffer.from(params.q, 'base64').toString('utf8')); } catch (_) {}
@@ -476,7 +483,8 @@ async function bypassWaf(currentUrl, htmlContent) {
     if (!params) {
         const res = await bypassObfuscatedWaf(currentUrl, htmlContent);
         if (res) {
-            $.info(`混淆版 WAF 求解响应: status=${res.statusCode}, len=${(res.body || '').length}, 仍为挑战页=${isWafPage(res.body)}`);
+            const setCkNames = ((res.headers && res.headers['set-cookie']) || []).map(c => String(c).split('=')[0]);
+            $.info(`混淆版 WAF 求解响应: status=${res.statusCode}, len=${(res.body || '').length}, 仍为挑战页=${isWafPage(res.body)}, set-cookie字段=${setCkNames.join(',') || '无'}, connection=${(res.headers && res.headers.connection) || '无'}`);
             if (isWafPage(res.body)) logWafDiagnostics('求解后页面', res.body);
             return { res };
         }
