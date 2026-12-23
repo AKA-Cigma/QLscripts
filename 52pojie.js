@@ -193,6 +193,37 @@ function encodeCustomBase64(str, base64Chars) {
     return out;
 }
 
+
+function x64hash128(key,seed){
+ seed=seed||0; const c1=[0x87c37b91,0x114253d5],c2=[0x4cf5ad43,0x2745937f];
+ function fmix(h){h[0]^=h[1]>>>16;h[1]^=h[0]>>>16;h=mul64(h,[0x85ebca6b,0xc2b2ae35]);h[0]^=h[1]>>>16;h[1]^=h[0]>>>16;h=mul64(h,[0x27d4eb2f,0x165667b1]);h[0]^=h[1]>>>16;h[1]^=h[0]>>>16;return h;}
+ function mul64(m,n){m=[m[0]>>>16,m[0]&0xffff,m[1]>>>16,m[1]&0xffff];n=[n[0]>>>16,n[0]&0xffff,n[1]>>>16,n[1]&0xffff];const r=[0,0,0,0];r[3]+=m[3]*n[3];r[2]+=r[3]>>>16;r[3]&=0xffff;r[2]+=m[2]*n[3];r[1]+=r[2]>>>16;r[2]&=0xffff;r[2]+=m[3]*n[2];r[1]+=r[2]>>>16;r[2]&=0xffff;r[1]+=m[1]*n[3];r[0]+=r[1]>>>16;r[1]&=0xffff;r[1]+=m[2]*n[2];r[0]+=r[1]>>>16;r[1]&=0xffff;r[1]+=m[3]*n[1];r[0]+=r[1]>>>16;r[1]&=0xffff;r[0]+=m[0]*n[3]+m[1]*n[2]+m[2]*n[1]+m[3]*n[0];r[0]&=0xffff;return[(r[0]<<16)|(r[1]&0xffff),(r[2]<<16)|(r[3]&0xffff)];}
+ function rotl64(h,n){n%=64;if(n===32)return[h[1],h[0]];if(n<32)return[(h[0]<<n)|(h[1]>>>(32-n)),(h[1]<<n)|(h[0]>>>(32-n))];n-=32;return[(h[1]<<n)|(h[0]>>>(32-n)),(h[0]<<n)|(h[1]>>>(32-n))];}
+ function xor64(h,k){return[h[0]^k[0],h[1]^k[1]];}
+ function add64(h,k){let l=h[1]+k[1];return[(h[0]+k[0]+(l>0xffffffff?1:0))|0,l|0];}
+ let h1=[0,seed],h2=[0,seed];const len=key.length;let i=0;
+ for(;i+16<=len;i+=16){let k1=[key.charCodeAt(i+4)|(key.charCodeAt(i+5)<<8)|(key.charCodeAt(i+6)<<16)|(key.charCodeAt(i+7)<<24),key.charCodeAt(i)|(key.charCodeAt(i+1)<<8)|(key.charCodeAt(i+2)<<16)|(key.charCodeAt(i+3)<<24)];
+ let k2=[key.charCodeAt(i+12)|(key.charCodeAt(i+13)<<8)|(key.charCodeAt(i+14)<<16)|(key.charCodeAt(i+15)<<24),key.charCodeAt(i+8)|(key.charCodeAt(i+9)<<8)|(key.charCodeAt(i+10)<<16)|(key.charCodeAt(i+11)<<24)];
+ k1=mul64(k1,c1);k1=rotl64(k1,31);k1=mul64(k1,c2);h1=xor64(h1,k1);h1=rotl64(h1,27);h1=add64(h1,h2);h1=add64(mul64(h1,[0,5]),[0,0x52dce729]);
+ k2=mul64(k2,c2);k2=rotl64(k2,33);k2=mul64(k2,c1);h2=xor64(h2,k2);h2=rotl64(h2,31);h2=add64(h2,h1);h2=add64(mul64(h2,[0,5]),[0,0x38495ab5]);}
+ let k1=[0,0],k2=[0,0];const tail=key.slice(i);
+ switch(tail.length){case 15:k2=xor64(k2,[tail.charCodeAt(14)<<16,0]);case 14:k2=xor64(k2,[tail.charCodeAt(13)<<8,0]);case 13:k2=xor64(k2,[tail.charCodeAt(12),0]);case 12:k2=xor64(k2,[0,tail.charCodeAt(11)<<24]);case 11:k2=xor64(k2,[0,tail.charCodeAt(10)<<16]);case 10:k2=xor64(k2,[0,tail.charCodeAt(9)<<8]);case 9:k2=xor64(k2,[0,tail.charCodeAt(8)]);k2=mul64(k2,c2);k2=rotl64(k2,33);k2=mul64(k2,c1);h2=xor64(h2,k2);
+ case 8:k1=xor64(k1,[tail.charCodeAt(7)<<24,0]);case 7:k1=xor64(k1,[tail.charCodeAt(6)<<16,0]);case 6:k1=xor64(k1,[tail.charCodeAt(5)<<8,0]);case 5:k1=xor64(k1,[tail.charCodeAt(4),0]);case 4:k1=xor64(k1,[0,tail.charCodeAt(3)<<24]);case 3:k1=xor64(k1,[0,tail.charCodeAt(2)<<16]);case 2:k1=xor64(k1,[0,tail.charCodeAt(1)<<8]);case 1:k1=xor64(k1,[0,tail.charCodeAt(0)]);k1=mul64(k1,c1);k1=rotl64(k1,31);k1=mul64(k1,c2);h1=xor64(h1,k1);}
+ h1=xor64(h1,[0,len]);h2=xor64(h2,[0,len]);h1=add64(h1,h2);h2=add64(h2,h1);h1=fmix(h1);h2=fmix(h2);h1=add64(h1,h2);h2=add64(h2,h1);
+ const hex=n=>('00000000'+(n>>>0).toString(16)).slice(-8);
+ return hex(h1[0])+hex(h1[1])+hex(h2[0])+hex(h2[1]);
+}
+function createFingerprint(d) {
+    const p = [d.plugins && d.plugins.fp, d.fonts && d.fonts.fp, d.screenObject.colorDepth,
+        JSON.stringify(d.intlObject), JSON.stringify(d.deviceInfos), d.touchSupport,
+        d.navigatorObject.platform, d.navigatorObject.vendor, JSON.stringify(d.storageObject),
+        d.functions.eval_tostring_length, d.audio,
+        typeof d.webGL === 'object' ? d.webGL.fp : undefined,
+        typeof d.canvas === 'object' ? d.canvas.fp : undefined];
+    for (const q in p) if (p[q] === undefined) p[q] = '';
+    return x64hash128(p.toString(), 31);
+}
+
 function buildWafPayload(timestamp, answer, userAgent) {
     const y = (timestamp % 10) || 10;
     const pluginsDetails = [
@@ -275,10 +306,12 @@ function buildWafPayload(timestamp, answer, userAgent) {
         dateTime: {
             timestamp: timestamp
         },
-        fp: '11f1f389f6f17388040dfca306404b31',
+        fp: '',
         protocol: 'https'
     };
 
+    // fp 必须按页面算法现算，写死值会被服务端判指纹不一致、验证后仍回挑战页（2026-12-23 实测）
+    fpInfos.fp = createFingerprint(fpInfos);
     for (const key of Object.keys(fpInfos)) {
         const sec = fpInfos[key];
         if (sec && typeof sec === 'object' && !Array.isArray(sec)) {
