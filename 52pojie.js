@@ -416,6 +416,10 @@ function runChallengeInVm(html) {
                 Date, Math, JSON, RegExp, Error, String, Number, Array, Object,
                 parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent,
                 XMLHttpRequest: XHR, Intl, Promise, Uint8Array, ArrayBuffer,
+                fetch: (url, opts) => {
+                    captured = { url: String(url), body: opts && opts.body };
+                    return Promise.resolve({ status: 200, text: () => Promise.resolve('ok') });
+                },
                 navigator: {
                     userAgent: DEFAULT_HEADERS['User-Agent'], platform: 'Win32',
                     vendor: 'Google Inc.', language: 'zh-CN', languages: ['zh-CN', 'zh'],
@@ -439,7 +443,7 @@ function runChallengeInVm(html) {
             sandbox.globalThis = sandbox;
             vm.createContext(sandbox);
             for (const code of scripts) {
-                try { vm.runInContext(code, sandbox, { timeout: 5000 }); } catch (_) {}
+                try { vm.runInContext(code, sandbox, { timeout: 5000 }); } catch (e) { $.warn(`vm 挑战脚本执行异常: ${e.message}`); }
             }
             setTimeout(() => resolve(captured), 2500);
         } catch (_) {
