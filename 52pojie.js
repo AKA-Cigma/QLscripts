@@ -428,13 +428,13 @@ async function safeGet(url, extraHeaders = {}, maxRetries = 3) {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
             let res = await httpGet(url, extraHeaders);
-            if (isWafPage(res.body)) {
-                $.info(`请求 ${url} 触发 WAF 挑战盾，正在求解穿透...`);
+            // WAF 放行不稳定（验证 ok 后仍可能回挑战页），循环求解最多 4 轮
+            for (let round = 1; round <= 4 && isWafPage(res.body); round++) {
+                $.info(`请求 ${url} 触发 WAF 挑战盾，正在求解穿透（第 ${round} 轮）...`);
                 const ok = await bypassWaf(url, res.body);
-                if (ok) {
-                    await sleep(1800);
-                    res = await httpGet(url, extraHeaders);
-                }
+                if (!ok) break;
+                await sleep(1800);
+                res = await httpGet(url, extraHeaders);
             }
             if ((res.statusCode === 403 || res.body.includes('403 Forbidden')) && attempt < maxRetries) {
                 const waitMs = Math.floor((2.5 * attempt + 1 + Math.random() * 1.5) * 1000);
