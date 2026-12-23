@@ -389,98 +389,11 @@ function httpPost(url, body, extraHeaders = {}) {
 }
 
 
-// 混淆版挑战页参数不在明文里：在 vm 沙箱里执行挑战脚本，捕获其 XHR 验证请求体直接转发
-function runChallengeInVm(html) {
-    return new Promise((resolve) => {
-        try {
-            const vm = require('vm');
-            const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)]
-                .map(m => m[1]).filter(c => c.trim().length > 100);
-            if (!scripts.length) return resolve(null);
-            let captured = null;
-            class XHR {
-                open(method, url) { this._url = url; }
-                send(body) { captured = { url: this._url, body }; }
-                setRequestHeader() {}
-            }
-            const canvas = {
-                getContext: () => ({
-                    rect() {}, isPointInPath: () => false, fillRect() {}, fillText() {},
-                    beginPath() {}, arc() {}, closePath() {}, fill() {}
-                }),
-                toDataURL: () => 'data:image/png;base64,xxx', width: 0, height: 0
-            };
-            const sandbox = {
-                console: { log() {}, warn() {}, error() {} },
-                setTimeout, clearTimeout, setInterval, clearInterval,
-                Date, Math, JSON, RegExp, Error, String, Number, Array, Object,
-                parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent,
-                XMLHttpRequest: XHR, Intl, Promise, Uint8Array, ArrayBuffer,
-                fetch: (url, opts) => {
-                    captured = { url: String(url), body: opts && opts.body };
-                    return Promise.resolve({ status: 200, text: () => Promise.resolve('ok') });
-                },
-                navigator: {
-                    userAgent: DEFAULT_HEADERS['User-Agent'], platform: 'Win32',
-                    vendor: 'Google Inc.', language: 'zh-CN', languages: ['zh-CN', 'zh'],
-                    plugins: [], mimeTypes: [], hardwareConcurrency: 16,
-                    deviceMemory: 8, productSub: '20030107', webdriver: false, maxTouchPoints: 0
-                },
-                screen: {
-                    width: 1920, height: 1080, availWidth: 1920, availHeight: 1040,
-                    colorDepth: 24, pixelDepth: 24, availTop: 0, availLeft: 0,
-                    isExtended: false, orientation: { angle: 0, type: 'landscape-primary' }
-                },
-                location: { hostname: 'www.52pojie.cn', protocol: 'https:', href: baseURL + '/' },
-                document: {
-                    createElement: (t) => t === 'canvas' ? canvas : { style: {} },
-                    documentElement: {}, body: {}, cookie: ''
-                },
-                localStorage: {}, sessionStorage: {}, indexedDB: {},
-                addEventListener: (ev, fn) => { try { fn(); } catch (_) {} },
-                requestAnimationFrame: (fn) => setTimeout(() => fn(Date.now()), 16),
-                getComputedStyle: () => ({}),
-                matchMedia: () => ({ matches: false, addEventListener() {} }),
-                history: {}, performance: { now: () => Date.now() },
-            };
-            sandbox.window = sandbox;
-            sandbox.self = sandbox;
-            sandbox.globalThis = sandbox;
-            vm.createContext(sandbox);
-            for (const code of scripts) {
-                try { vm.runInContext(code, sandbox, { timeout: 5000 }); } catch (e) { $.warn(`vm 挑战脚本执行异常: ${e.message}`); }
-            }
-            setTimeout(() => resolve(captured), 6000);
-        } catch (_) {
-            resolve(null);
-        }
-    });
-}
-
 async function bypassWaf(currentUrl, htmlContent) {
     const params = extractWafParams(htmlContent);
     if (!params) {
-        $.info('明文参数提取失败，改用 vm 执行混淆挑战脚本捕获验证请求...');
-        if ($.isNode() && process.env.WUAI_SAVE_CHALLENGE) {
-            try {
-                require('fs').writeFileSync('challenge.html', htmlContent);
-                $.info('已保存混淆挑战页到 challenge.html');
-            } catch (e) { $.warn(`保存挑战页失败: ${e.message}`); }
-        }
-        const captured = await runChallengeInVm(htmlContent);
-        if (!captured || !captured.body) {
-            $.error('vm 执行挑战脚本未捕获到验证请求');
-            return false;
-        }
-        const apiUrl = captured.url && captured.url.startsWith('/')
-            ? `${baseURL}${captured.url}` : (captured.url || `${baseURL}/waf_zw_verify`);
-        const res = await httpPost(apiUrl, captured.body, {
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            Referer: currentUrl,
-            'X-Requested-With': 'XMLHttpRequest'
-        });
-        $.info(`vm 挑战验证响应: status=${res.statusCode}, body=${String(res.body).slice(0, 80)}`);
-        return res.statusCode === 200;
+        $.warn('混淆版 WAF 挑战页，参数不在明文里，无法求解（出口 IP 可能被风控）');
+        return false;
     }
     $.info(`成功提取 WAF 参数: question=${params.question}, factor=${params.factor}, 码表长度=${params.base64Chars.length}`);
     const timestamp = Date.now();
@@ -518,7 +431,7 @@ async function safeGet(url, extraHeaders = {}, maxRetries = 3) {
         try {
             let res = await httpGet(url, extraHeaders);
             // WAF 放行不稳定（验证 ok 后仍可能回挑战页），循环求解最多 4 轮
-            for (let round = 1; round <= 6 && isWafPage(res.body); round++) {
+            for (let round = 1; round <= 3 && isWafPage(res.body); round++) {
                 $.info(`请求 ${url} 触发 WAF 挑战盾，正在求解穿透（第 ${round} 轮）...`);
                 const ok = await bypassWaf(url, res.body);
                 if (!ok) {
