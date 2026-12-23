@@ -9,7 +9,7 @@ Date: 2024/10/31
 cron: 9 8 * * *
 new Env('v2ex');
 '''
-import requests, json, time, os, sys, re
+import requests, json, time, os, sys, re, hashlib
 from lxml import html
 from datetime import datetime
 try:
@@ -46,14 +46,75 @@ headers = {
     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
 }
 
+
+# ---- Cookie 自动续期：保存服务器下发的 Cookie，下次优先使用，失效回落环境变量 ----
+COOKIE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'v2ex_cookies.json')
+
+def _fingerprint(cookie):
+    return hashlib.sha256(cookie.strip().encode()).hexdigest()[:16]
+
+def _parse_cookie(cookie):
+    jar = {}
+    for part in cookie.split(';'):
+        if '=' in part:
+            k, v = part.split('=', 1)
+            if k.strip():
+                jar[k.strip()] = v.strip()
+    return jar
+
+def _merge_cookie(cookie, session):
+    jar = _parse_cookie(cookie)
+    jar.update(session.cookies.get_dict())
+    return '; '.join(f'{k}={v}' for k, v in jar.items())
+
+def _load_saved_cookie(index, env_cookie):
+    try:
+        with open(COOKIE_FILE, encoding='utf-8') as f:
+            store = json.load(f)
+        entry = store.get(str(index), {})
+        if entry.get('base') == _fingerprint(env_cookie) and entry.get('cookie'):
+            return entry['cookie']
+    except Exception:
+        pass
+    return None
+
+def _save_cookie(index, env_cookie, cookie):
+    try:
+        store = {}
+        if os.path.exists(COOKIE_FILE):
+            with open(COOKIE_FILE, encoding='utf-8') as f:
+                store = json.load(f)
+        store[str(index)] = {'base': _fingerprint(env_cookie), 'cookie': cookie}
+        with open(COOKIE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(store, f)
+        os.chmod(COOKIE_FILE, 0o600)
+        print(f"账号{index} 已保存续期 Cookie，下次优先使用")
+    except Exception as e:
+        print(f"账号{index} 续期 Cookie 保存失败：{e}")
+
+def _is_logged_in(text):
+    return '每日登录奖励已领取' in text or '领取 X 铜币' in text
+
 result = []
 
 for i, account in enumerate(accounts_list, start=1):
     print(f"=======开始执行账号{i}=======\n")
 
-    headers['Cookie'] = account
+    session = requests.Session()
+    saved = _load_saved_cookie(i, account)
+    cookie = saved or account
+    if saved:
+        print(f"账号{i} 使用上次保存的续期 Cookie")
+    headers['Cookie'] = cookie
 
-    data = requests.get(urls[0], headers=headers)
+    data = session.get(urls[0], headers=headers)
+    if saved and not _is_logged_in(data.text):
+        print(f"账号{i} 存档 Cookie 已失效，回落环境变量 Cookie 重试")
+        cookie = account
+        headers['Cookie'] = cookie
+        data = session.get(urls[0], headers=headers)
+    cookie = _merge_cookie(cookie, session)
+    headers['Cookie'] = cookie
     if data and '每日登录奖励已领取' in data.text:
         result.append(f"账号{i}今日已签到！")
     elif data and '领取 X 铜币' in data.text:
@@ -66,12 +127,15 @@ for i, account in enumerate(accounts_list, start=1):
             result.append(f"账号{i}未获取到签到链接：{link[0]}\n")
             continue
 
-        data = requests.get(urls[1] + url, headers=headers)
+        data = session.get(urls[1] + url, headers=headers)
         result.append(f"账号{i}已尝试签到！")
     else:
         result.append(f"账号{i}签到异常：{data}\n")
 
-    data = requests.get(urls[2], headers=headers)
+    data = session.get(urls[2], headers=headers)
+    cookie = _merge_cookie(cookie, session)
+    if _is_logged_in(data.text) or 'balance_area' in data.text:
+        _save_cookie(i, account, cookie)
     if data and data.text:
         tree = html.fromstring(data.text)
         signin_time = tree.xpath('//table[@class="data"]/tr[2]/td[1]/small/text()')[0]
