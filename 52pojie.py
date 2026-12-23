@@ -545,9 +545,15 @@ def send_notification(title, content):
     print(title)
     print(content, flush=True)
     try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from sendNotify import sendNotify
-        sendNotify(title, content)
+        here = os.path.dirname(os.path.abspath(__file__))
+        for path in (here, os.path.dirname(here), '/ql/data/scripts', '/ql/data/deps'):
+            if path and path not in sys.path:
+                sys.path.insert(0, path)
+        try:
+            from sendNotify import send as notify_send
+        except ImportError:
+            from notify import send as notify_send
+        notify_send(title, content)
     except Exception as e:
         warn(f'未找到 sendNotify 推送函数或推送失败: {e}')
 
