@@ -136,7 +136,8 @@ function decodeGarbledGbk(str) {
 // ---- 网宿 (WZWS) WAF 纯原生求解器 ----
 function isWafPage(html) {
     if (!html) return false;
-    return (html.includes('wzwsquestion') || /LZ\s*=/.test(html)) && html.includes('waf_zw_verify');
+    return ((html.includes('wzwsquestion') || /LZ\s*=/.test(html)) && html.includes('waf_zw_verify'))
+        || html.includes('Please enable JavaScript and refresh the page');
 }
 
 function extractWafParams(html) {
