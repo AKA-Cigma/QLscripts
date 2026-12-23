@@ -388,12 +388,84 @@ function httpPost(url, body, extraHeaders = {}) {
     });
 }
 
+
+// 混淆版挑战页参数不在明文里：在 vm 沙箱里执行挑战脚本，捕获其 XHR 验证请求体直接转发
+function runChallengeInVm(html) {
+    return new Promise((resolve) => {
+        try {
+            const vm = require('vm');
+            const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)]
+                .map(m => m[1]).filter(c => c.trim().length > 100);
+            if (!scripts.length) return resolve(null);
+            let captured = null;
+            class XHR {
+                open(method, url) { this._url = url; }
+                send(body) { captured = { url: this._url, body }; }
+                setRequestHeader() {}
+            }
+            const canvas = {
+                getContext: () => ({
+                    rect() {}, isPointInPath: () => false, fillRect() {}, fillText() {},
+                    beginPath() {}, arc() {}, closePath() {}, fill() {}
+                }),
+                toDataURL: () => 'data:image/png;base64,xxx', width: 0, height: 0
+            };
+            const sandbox = {
+                console: { log() {}, warn() {}, error() {} },
+                setTimeout, clearTimeout, setInterval, clearInterval,
+                Date, Math, JSON, RegExp, Error, String, Number, Array, Object,
+                parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent,
+                XMLHttpRequest: XHR, Intl, Promise, Uint8Array, ArrayBuffer,
+                navigator: {
+                    userAgent: DEFAULT_HEADERS['User-Agent'], platform: 'Win32',
+                    vendor: 'Google Inc.', language: 'zh-CN', languages: ['zh-CN', 'zh'],
+                    plugins: [], mimeTypes: [], hardwareConcurrency: 16,
+                    deviceMemory: 8, productSub: '20030107', webdriver: false, maxTouchPoints: 0
+                },
+                screen: {
+                    width: 1920, height: 1080, availWidth: 1920, availHeight: 1040,
+                    colorDepth: 24, pixelDepth: 24, availTop: 0, availLeft: 0,
+                    isExtended: false, orientation: { angle: 0, type: 'landscape-primary' }
+                },
+                location: { hostname: 'www.52pojie.cn', protocol: 'https:', href: baseURL + '/' },
+                document: {
+                    createElement: (t) => t === 'canvas' ? canvas : { style: {} },
+                    documentElement: {}, body: {}, cookie: ''
+                },
+                localStorage: {}, sessionStorage: {}, indexedDB: {}
+            };
+            sandbox.window = sandbox;
+            sandbox.self = sandbox;
+            sandbox.globalThis = sandbox;
+            vm.createContext(sandbox);
+            for (const code of scripts) {
+                try { vm.runInContext(code, sandbox, { timeout: 5000 }); } catch (_) {}
+            }
+            setTimeout(() => resolve(captured), 2500);
+        } catch (_) {
+            resolve(null);
+        }
+    });
+}
+
 async function bypassWaf(currentUrl, htmlContent) {
     const params = extractWafParams(htmlContent);
     if (!params) {
-        const idx = htmlContent.indexOf('wzws');
-        $.error(`检测到 WAF 特征但提取动态参数失败！len=${htmlContent.length} wzws位置=${idx} 片段=${idx >= 0 ? htmlContent.slice(idx, idx + 220) : htmlContent.slice(0, 220)}`);
-        return false;
+        $.info('明文参数提取失败，改用 vm 执行混淆挑战脚本捕获验证请求...');
+        const captured = await runChallengeInVm(htmlContent);
+        if (!captured || !captured.body) {
+            $.error('vm 执行挑战脚本未捕获到验证请求');
+            return false;
+        }
+        const apiUrl = captured.url && captured.url.startsWith('/')
+            ? `${baseURL}${captured.url}` : (captured.url || `${baseURL}/waf_zw_verify`);
+        const res = await httpPost(apiUrl, captured.body, {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            Referer: currentUrl,
+            'X-Requested-With': 'XMLHttpRequest'
+        });
+        $.info(`vm 挑战验证响应: status=${res.statusCode}, body=${String(res.body).slice(0, 80)}`);
+        return res.statusCode === 200;
     }
     $.info(`成功提取 WAF 参数: question=${params.question}, factor=${params.factor}, 码表长度=${params.base64Chars.length}`);
     const timestamp = Date.now();
