@@ -399,10 +399,59 @@ function httpPost(url, body, extraHeaders = {}) {
 }
 
 
+// 混淆版挑战（2026-12-23 对青龙样本 challenge.html 反混淆确认协议）：
+// 顶层变量依次为 回跳路径(/WZWSRE+base64原路径) / F / C(数字) / 方法 / Q / 字符集 / Y(verify令牌)
+// answer = WZWS_CONFIRM_PREFIX_LABEL + (sum(charCode(F)) * C + 111111)
+// 浏览器动作：GET 跳转 回跳路径?wzwschallenge=base64(answer)&wzwsinfos=base64(JSON{hostname,scheme,verify:Y})
+// 方法为 post 时改为向同一 URL 表单 POST（字段来自 base64 解码 Q 的 JSON）
+function extractObfuscatedWafParams(html) {
+    const mRet = /['"](\/WZWSRE[A-Za-z0-9+/=]+)['"]/.exec(html);
+    const mFC = /(?:var\s+)?\w+\s*=\s*['"]([^'"]{4,32})['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"](\d+)['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"](?:GET|POST|get|post)['"]/.exec(html);
+    const mTail = /(?:var\s+)?\w+\s*=\s*['"](GET|POST|get|post)['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"]([^'"]*)['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"]([^'"]*)['"]\s*[,;]\s*(?:var\s+)?\w+\s*=\s*['"]([0-9a-fA-F]{32,})['"]/.exec(html);
+    if (!mRet || !mFC || !mTail) return null;
+    return { ret: mRet[1], f: mFC[1], c: parseInt(mFC[2], 10), method: mTail[1].toLowerCase(), q: mTail[2], verify: mTail[4] };
+}
+
+async function bypassObfuscatedWaf(currentUrl, htmlContent) {
+    const params = extractObfuscatedWafParams(htmlContent);
+    if (!params) return null;
+    let sum = 0;
+    for (let i = 0; i < params.f.length; i++) sum += params.f.charCodeAt(i);
+    const answer = `WZWS_CONFIRM_PREFIX_LABEL${sum * params.c + 111111}`;
+    const challenge = Buffer.from(answer, 'utf8').toString('base64');
+    const infos = Buffer.from(JSON.stringify({
+        hostname: 'www.52pojie.cn', scheme: 'https', verify: params.verify
+    }), 'utf8').toString('base64');
+    const url = `${baseURL}${params.ret}?wzwschallenge=${challenge}&wzwsinfos=${infos}`;
+    $.info(`混淆版 WAF 挑战已解析: 方法=${params.method}, 正在提交 answer 求解...`);
+    if (params.method === 'post') {
+        let fields = {};
+        try { fields = JSON.parse(Buffer.from(params.q, 'base64').toString('utf8')); } catch (_) {}
+        const form = new URLSearchParams();
+        for (const [k, v] of Object.entries(fields)) {
+            if (v && typeof v === 'object') {
+                for (const [k2, v2] of Object.entries(v)) form.append(k2, String(v2));
+            } else {
+                form.append(k, String(v));
+            }
+        }
+        return httpPost(url, form.toString(), {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Referer: currentUrl
+        });
+    }
+    return httpGet(url, { Referer: currentUrl });
+}
+
 async function bypassWaf(currentUrl, htmlContent) {
     const params = extractWafParams(htmlContent);
     if (!params) {
-        $.warn('混淆版 WAF 挑战页，参数不在明文里，无法求解（出口 IP 可能被风控）');
+        const res = await bypassObfuscatedWaf(currentUrl, htmlContent);
+        if (res) {
+            $.info(`混淆版 WAF 求解响应: status=${res.statusCode}, len=${(res.body || '').length}, 仍为挑战页=${isWafPage(res.body)}`);
+            return { res };
+        }
+        $.warn('WAF 挑战页参数提取失败（明文与混淆版均未识别，出口 IP 可能被风控）');
         return false;
     }
     $.info(`成功提取 WAF 参数: question=${params.question}, factor=${params.factor}, 码表长度=${params.base64Chars.length}`);
@@ -445,9 +494,13 @@ async function safeGet(url, extraHeaders = {}, maxRetries = 3) {
         try {
             let res = await httpGet(url, extraHeaders);
             // WAF 放行不稳定（验证 ok 后仍可能回挑战页），循环求解最多 4 轮
-            for (let round = 1; round <= 3 && isWafPage(res.body); round++) {
+            for (let round = 1; round <= 4 && isWafPage(res.body); round++) {
                 $.info(`请求 ${url} 触发 WAF 挑战盾，正在求解穿透（第 ${round} 轮）...`);
                 const ok = await bypassWaf(url, res.body);
+                if (ok && ok.res && !isWafPage(ok.res.body)) {
+                    res = ok.res;
+                    break;
+                }
                 if (!ok) {
                     // 混淆版挑战求解不了：丢弃 wzws_sid 换新会话重试，可能拿到明文版
                     cookie = cookie.replace(/;?\s*wzws_sid=[^;]*/g, '');
@@ -456,7 +509,7 @@ async function safeGet(url, extraHeaders = {}, maxRetries = 3) {
                     continue;
                 }
                 await sleep(1800);
-                res = await httpGet(url, extraHeaders);
+                res = (ok && ok.res) ? ok.res : await httpGet(url, extraHeaders);
             }
             if (isTextCaptchaPage(res.body)) {
                 const mIp = /IP:([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+/.exec(res.body);
@@ -480,7 +533,7 @@ async function safeGet(url, extraHeaders = {}, maxRetries = 3) {
 }
 
 function parseAccountUsername(html) {
-    if (!html || html.includes('<title>403 Forbidden</title>')) return '';
+    if (!html || isWafPage(html) || html.includes('<title>403 Forbidden</title>')) return '';
     const m1 = /<strong[^>]*class=["']vwmy["'][^>]*>\s*<a[^>]*>([^<]+)<\/a>\s*<\/strong>/i.exec(html)
         || /<strong[^>]*><a[^>]*href="[^"]*uid=\d+"[^>]*>([^<]*)<\/a><\/strong>/i.exec(html)
         || /<a[^>]*title="访问我的空间"[^>]*>([^<]+)<\/a>/i.exec(html);
@@ -496,6 +549,7 @@ async function fetchUserAssets() {
     try {
         const res = await safeGet(URL_CREDIT, { Referer: URL_HOME, 'Sec-Fetch-Site': 'same-origin' });
         const html = res.body || '';
+        if (isWafPage(html)) return assets;
 
         // 1. 解析 <ul class="creditl ..."> 列表项（GBK 正常解码后结构清晰）
         const ulMatch = /<ul[^>]*class=["'][^"']*creditl[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i.exec(html);
@@ -579,6 +633,10 @@ async function checkInSingleAccount(index, rawCk) {
         const homeRes = await safeGet(URL_HOME, { 'Sec-Fetch-Site': 'none' });
         const homeHtml = homeRes.body || '';
 
+        if (isWafPage(homeHtml)) {
+            return { index, user: '未知', status: '失败', msg: 'WAF 未通过（首页仍为挑战页）', cb: '未知', credit: '未知', group: '未知' };
+        }
+
         if (homeRes.statusCode === 403 || homeHtml.includes('403 Forbidden')) {
             return { index, user: '未知', status: '失败', msg: '首页遭遇 403 访问限制 (WAF/CDN阻断)', cb: '未知', credit: '未知', group: '未知' };
         }
@@ -619,6 +677,9 @@ async function checkInSingleAccount(index, rawCk) {
                 msg = '签到成功 🎉';
             } else if (applyHtml.match(/(不是进行中的任务|今日已签到|下期再来|ÄúÒÑ)/)) {
                 msg = '今日已签到';
+            } else if (isWafPage(applyHtml)) {
+                status = '失败';
+                msg = 'WAF 未通过（apply 仍为挑战页）';
             } else {
                 // 3. 领取签到奖励 (Draw)
                 await randDelay(2.5, 4.0);
