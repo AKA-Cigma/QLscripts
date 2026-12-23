@@ -48,6 +48,14 @@ const DEFAULT_HEADERS = {
     'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
 };
 
+// WAF 的 wzws_sid 与出口 IP 绑定：全程复用同一条 keep-alive 连接，
+// 避免代理负载均衡下每请求换出口 IP、验证 ok 后仍回挑战页（2026-12-23 本地复现）
+let wafHttpsAgent = null;
+try {
+    const https = require('https');
+    wafHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 1, keepAliveMsecs: 1000 });
+} catch (_) {}
+
 function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -343,7 +351,8 @@ function httpGet(url, extraHeaders = {}) {
     return new Promise((resolve, reject) => {
         const req = {
             url,
-            headers: Object.assign({}, DEFAULT_HEADERS, extraHeaders, { cookie })
+            headers: Object.assign({}, DEFAULT_HEADERS, extraHeaders, { cookie }),
+            ...(wafHttpsAgent ? { agent: { https: wafHttpsAgent } } : {})
         };
         $.get(req, (err, resp, body) => {
             if (err && !resp) return reject(new Error(err));
@@ -368,7 +377,8 @@ function httpPost(url, body, extraHeaders = {}) {
         const req = {
             url,
             headers: Object.assign({}, DEFAULT_HEADERS, extraHeaders, { cookie }),
-            body
+            body,
+            ...(wafHttpsAgent ? { agent: { https: wafHttpsAgent } } : {})
         };
         $.post(req, (err, resp, respBody) => {
             if (err && !resp) return reject(new Error(err));
@@ -425,6 +435,10 @@ async function bypassWaf(currentUrl, htmlContent) {
     return false;
 }
 
+function isTextCaptchaPage(html) {
+    return !!html && html.includes('waf_text_captcha');
+}
+
 async function safeGet(url, extraHeaders = {}, maxRetries = 3) {
     let lastErr = null;
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -443,6 +457,11 @@ async function safeGet(url, extraHeaders = {}, maxRetries = 3) {
                 }
                 await sleep(1800);
                 res = await httpGet(url, extraHeaders);
+            }
+            if (isTextCaptchaPage(res.body)) {
+                const mIp = /IP:([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+/.exec(res.body);
+                $.warn(`WAF 升级为文字验证码（出口 ${mIp ? mIp[1] + '.*' : '未知'}），脚本无法自动通过；若多次运行出口网段不同，说明代理在轮换出口 IP，需在 OpenClash 里把 52pojie.cn 固定直连或固定单一节点`);
+                return res;
             }
             if ((res.statusCode === 403 || res.body.includes('403 Forbidden')) && attempt < maxRetries) {
                 const waitMs = Math.floor((2.5 * attempt + 1 + Math.random() * 1.5) * 1000);
