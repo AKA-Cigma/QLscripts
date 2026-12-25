@@ -25,6 +25,7 @@ new Env('林子菌');
 """
 
 import datetime
+import hashlib
 import json
 import logging
 import os
@@ -88,6 +89,52 @@ logger = logging.getLogger(__name__)
 
 # ================= 核心功能函数 =================
 
+
+
+# ---- Cookie 自动续期：保存服务器下发的 Cookie，下次优先使用，失效回落环境变量 ----
+COOKIE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lzj_cookies.json')
+
+def _fingerprint(cookie):
+    return hashlib.sha256(cookie.strip().encode()).hexdigest()[:16]
+
+def _parse_cookie(cookie):
+    jar = {}
+    for part in cookie.split(';'):
+        if '=' in part:
+            k, v = part.split('=', 1)
+            if k.strip():
+                jar[k.strip()] = v.strip()
+    return jar
+
+def _merge_cookie(cookie, session):
+    jar = _parse_cookie(cookie)
+    jar.update(session.cookies.get_dict())
+    return '; '.join(f'{k}={v}' for k, v in jar.items())
+
+def _load_saved_cookie(index, env_cookie):
+    try:
+        with open(COOKIE_FILE, encoding='utf-8') as f:
+            store = json.load(f)
+        entry = store.get(str(index), {})
+        if entry.get('base') == _fingerprint(env_cookie) and entry.get('cookie'):
+            return entry['cookie']
+    except Exception:
+        pass
+    return None
+
+def _save_cookie(index, env_cookie, cookie):
+    try:
+        store = {}
+        if os.path.exists(COOKIE_FILE):
+            with open(COOKIE_FILE, encoding='utf-8') as f:
+                store = json.load(f)
+        store[str(index)] = {'base': _fingerprint(env_cookie), 'cookie': cookie}
+        with open(COOKIE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(store, f)
+        os.chmod(COOKIE_FILE, 0o600)
+        logger.info(f"账号{index} 已保存续期 Cookie，下次优先使用")
+    except Exception as e:
+        logger.warning(f"账号{index} 续期 Cookie 保存失败: {e}")
 
 def get_accounts() -> List[Dict[str, str]]:
     """
@@ -158,12 +205,17 @@ def build_request_url(account: Dict[str, str]) -> str:
     return f"{BASE_FULI_URL}?{urlencode(query_params)}"
 
 
-def do_checkin(account: Dict[str, str]) -> Dict[str, Any]:
+def do_checkin(account: Dict[str, str], index: int = 1) -> Dict[str, Any]:
     """
     执行 APP 端单账号签到请求
     """
     headers = HEADERS_TEMPLATE.copy()
-    headers["cookie"] = account["cookie"]
+    session = requests.Session()
+    saved = _load_saved_cookie(index, account["cookie"])
+    cookie = saved or account["cookie"]
+    if saved:
+        logger.info(f"账号{index} 使用上次保存的续期 Cookie")
+    headers["cookie"] = cookie
     headers["user-agent"] = account["ua"]
 
     url = build_request_url(account)
@@ -180,7 +232,7 @@ def do_checkin(account: Dict[str, str]) -> Dict[str, Any]:
     max_retries = 3
     for attempt in range(1, max_retries + 1):
         try:
-            response = requests.post(url, headers=headers, data=body_data, timeout=15)
+            response = session.post(url, headers=headers, data=body_data, timeout=15)
 
             if response.ok:
                 logger.info(f"接口原始响应内容: {response.text}")
@@ -199,9 +251,17 @@ def do_checkin(account: Dict[str, str]) -> Dict[str, Any]:
                     )
 
                     if payload.get("api_load_completed") == 0:
+                        if saved and cookie != account["cookie"]:
+                            logger.info(f"账号{index} 存档 Cookie 已失效，回落环境变量 Cookie 重试")
+                            cookie = account["cookie"]
+                            headers["cookie"] = cookie
+                            saved = None
+                            continue
                         result_info["status"] = "账号参数已失效"
                         result_info["msg"] = "登录态失效，请重新抓取 APP 的 Cookie 和 Body"
                         return result_info
+
+                    _save_cookie(index, account["cookie"], _merge_cookie(cookie, session))
 
                     success = data_obj.get("success", payload.get("success", 0))
                     money = data_obj.get("money", res_obj.get("money_have", payload.get("money", "未知")))
@@ -285,7 +345,7 @@ def main():
             f"Token: {masked_token} | app_version: {acc['app_version']} | android_shell: {acc['android_shell']}"
         )
 
-        res = do_checkin(acc)
+        res = do_checkin(acc, idx)
         logger.info(
             f"签到状态: {res['status']} | 消息: {res['msg']} | "
             f"金币: {res['money']} | 钻石: {res['diamond']}"
