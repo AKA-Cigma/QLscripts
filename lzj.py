@@ -215,7 +215,11 @@ def do_checkin(account: Dict[str, str], index: int = 1) -> Dict[str, Any]:
     cookie = saved or account["cookie"]
     if saved:
         logger.info(f"账号{index} 使用上次保存的续期 Cookie")
-    headers["cookie"] = cookie
+    # 发请求只带 laravel_session_cordova 一行，其余 Cookie 字段不发送
+    headers["cookie"] = '; '.join(
+        part.strip() for part in cookie.split(';')
+        if part.strip().startswith('laravel_session_cordova=')
+    ) or cookie
     headers["user-agent"] = account["ua"]
 
     url = build_request_url(account)
@@ -254,7 +258,10 @@ def do_checkin(account: Dict[str, str], index: int = 1) -> Dict[str, Any]:
                         if saved and cookie != account["cookie"]:
                             logger.info(f"账号{index} 存档 Cookie 已失效，回落环境变量 Cookie 重试")
                             cookie = account["cookie"]
-                            headers["cookie"] = cookie
+                            headers["cookie"] = '; '.join(
+                                part.strip() for part in cookie.split(';')
+                                if part.strip().startswith('laravel_session_cordova=')
+                            ) or cookie
                             saved = None
                             continue
                         result_info["status"] = "账号参数已失效"
