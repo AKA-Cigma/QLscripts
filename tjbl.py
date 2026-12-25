@@ -62,36 +62,53 @@ def request_json(url, headers):
         return None
 
 
+success_count = 0
 for i, account in enumerate(accounts_list, start=1):
     print(f"=======开始执行账号{i}=======\n")
     params_list = account.split('#')
     if len(params_list) != 3:
-        result.append(f"参数数量错误！跳过账号{i}！\n")
+        result.append(f"账号 [{i}]\n结果: 参数数量错误，已跳过\n----------------")
         continue
 
     headers['authorization'] = params_list[0]
     headers['accept-serial'] = params_list[1]
     headers['User-Agent'] = params_list[2]
 
+    status = "签到失败"
+    msg = ""
+    detail = "未知"
+    score = "未知"
+    nick = "未知"
+
     data = request_json(urls[0], headers=headers)
-    if data and data['msg'] == "操作成功":
-        result.append(f"账号{i}签到成功！\n")
+    if data and data.get('msg') == "操作成功":
+        status = "签到成功"
+        success_count += 1
     else:
-        result.append(f"账号{i}签到失败：{data}\n")
+        msg = f"签到接口返回: {data}"
 
     data = request_json(urls[1], headers=headers)
-    if data and data['msg'] == "操作成功":
-        result.append(f"本月签到{data['data']['numCount']}次，共获得积分：{data['data']['scoreCount']}，")
+    if data and data.get('msg') == "操作成功":
+        detail = f"本月签到 {data['data']['numCount']} 次，共获得积分 {data['data']['scoreCount']}"
     else:
-        result.append(f"查询签到详情失败：{data}，")
+        detail = f"查询签到详情失败: {data}"
 
     data = request_json(urls[2], headers=headers)
-    if data and data['msg'] == "操作成功":
-        result.append(f"当前账户总积分：{data['data']['totalScore']}，昵称：{data['data']['nickName']}\n")
+    if data and data.get('msg') == "操作成功":
+        score = data['data']['totalScore']
+        nick = data['data']['nickName']
     else:
-        result.append(f"查询当前积分失败：{data}\n")
+        score = f"查询失败: {data}"
+
+    lines = [f"账号 [{i}]", f"结果: {status}"]
+    if msg:
+        lines.append(f"提示: {msg}")
+    lines.append(f"详情: {detail}")
+    lines.append(f"余额: 总积分 {score} | 昵称: {nick}")
+    lines.append("----------------")
+    result.append("\n".join(lines))
 
 try:
-    send("唐久便利签到",f"{''.join(result)}")
+    send(f"唐久便利签到: 成功{success_count}/共{len(accounts_list)}", "\n".join(result))
 except Exception as e:
     print(f"消息推送失败：{e}！\n{result}\n")
