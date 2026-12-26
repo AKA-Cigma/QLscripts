@@ -376,6 +376,13 @@ class Client:
             result = self.bypass_obfuscated(url, html)
             if result is None:
                 warn('WAF 挑战页参数提取失败（明文与混淆版均未识别）')
+                try:
+                    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'challenge.html')
+                    with open(path, 'w', encoding='utf-8') as f:
+                        f.write(html)
+                    warn(f'挑战页样本已保存: {path}（len={len(html)}），请发回分析')
+                except Exception as e:
+                    warn(f'挑战页样本保存失败: {e}')
                 break
             status, html = result
             if not is_waf_page(html):
