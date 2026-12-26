@@ -299,8 +299,17 @@ class Client:
 
     def get(self, url, referer=None):
         headers = {'Referer': referer} if referer else {}
-        resp = self.session.get(url, headers=headers, timeout=25)
-        return resp.status_code, decode_body(resp), resp
+        last_exc = None
+        for attempt in range(1, 4):
+            try:
+                resp = self.session.get(url, headers=headers, timeout=25)
+                return resp.status_code, decode_body(resp), resp
+            except Exception as e:
+                last_exc = e
+                warn(f'请求 {url} 连接异常 ({attempt}/3): {e}')
+                if attempt < 3:
+                    time.sleep(3 * attempt)
+        raise last_exc
 
     def bypass_plain(self, url, html):
         params = extract_plain_params(html)
