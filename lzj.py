@@ -10,14 +10,13 @@ Author: Gemini & AKA-Cigma
 抓安卓林子菌 APP 端签到请求的cookie、User-Agent、Body、请求链接的token、app_version、android_shell填到环境变量'YHB_COOKIE'里，多账号#连接或者新建
 变量名: YHB_COOKIE
 变量值格式:
-Cookie值@User-Agent@Body参数@SMZ_TOKEN@SMZ_APP_VERSION@SMZ_ANDROID_SHELL@init_app的Body
-- 前 4 项（Cookie、User-Agent、Body、SMZ_TOKEN）为必填
+Cookie值@User-Agent@init_app的Body@SMZ_TOKEN@SMZ_APP_VERSION@SMZ_ANDROID_SHELL
+- 前 4 项（Cookie、User-Agent、init_app的Body、SMZ_TOKEN）为必填，签到 Body 从 init_app Body 读取 uuid/device_name 自动拼 page=1
 - 第 5 项 SMZ_APP_VERSION 可选，留空或省略时默认使用 10.2.01
 - 第 6 项 SMZ_ANDROID_SHELL 可选，留空或省略时默认使用 15
 
 示例:
-laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&device_name=***&page=1@app***@10.2.01@15
-laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&device_name=***&page=1@app***
+laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&username=***&password=***&device_name=***@app***@10.2.01@15
 
 Date: 2026/12/16
 cron: 1 0 * * *
@@ -173,7 +172,6 @@ def get_accounts() -> List[Dict[str, str]]:
         token_str = parts[3].strip()
         app_version_str = parts[4].strip() if len(parts) > 4 and parts[4].strip() else DEFAULT_APP_VERSION
         android_shell_str = parts[5].strip() if len(parts) > 5 and parts[5].strip() else DEFAULT_ANDROID_SHELL
-        init_body_str = parts[6].strip() if len(parts) > 6 else ""  # 可选: init_app 登录 Body, 用于 Cookie 续期
 
         if not cookie_str or not ua_str or not body_str or not token_str:
             logger.error(
@@ -188,7 +186,6 @@ def get_accounts() -> List[Dict[str, str]]:
             "token": token_str,
             "app_version": app_version_str,
             "android_shell": android_shell_str,
-            "init_body": init_body_str,
         })
 
     logger.info(f"已成功解析并校验环境变量，共发现 {len(accounts)} 个格式正确的账号。")
@@ -226,7 +223,7 @@ def do_checkin(account: Dict[str, str], index: int = 1) -> Dict[str, Any]:
     headers["user-agent"] = account["ua"]
 
     # Cookie 续期: 先调 init_app 重新登录, 合并服务器下发的 Set-Cookie
-    init_body = account.get("init_body") or (account["body"] if "username=" in account["body"] and "password=" in account["body"] else "")
+    init_body = account["body"]  # 环境变量第 3 项即 init_app Body
     if init_body:
         try:
             init_url = f"{BASE_INIT_URL}?{urlencode({'token': account['token'], 'app_version': account['app_version'], 'lang': DEFAULT_LANG, 'android_shell': account['android_shell']})}"
@@ -245,10 +242,13 @@ def do_checkin(account: Dict[str, str], index: int = 1) -> Dict[str, Any]:
         except Exception as e:
             logger.warning(f"账号{index} init_app 续期失败: {e}")
     else:
-        logger.info(f"账号{index} 未配置 init_app Body, 跳过续期 (环境变量第 7 项)")
+        logger.info(f"账号{index} init_app Body 为空, 跳过续期")
 
     url = build_request_url(account)
-    body_data = account["body"]
+    # 签到 Body 从 init_app Body 读取 uuid/device_name, 固定 page=1
+    from urllib.parse import parse_qsl
+    _init = dict(parse_qsl(account["body"]))
+    body_data = urlencode({"uuid": _init.get("uuid", ""), "device_name": _init.get("device_name", ""), "page": "1"})
 
     result_info = {
         "status": "签到失败",
