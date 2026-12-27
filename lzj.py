@@ -7,7 +7,7 @@ Author: Gemini & AKA-Cigma
 功能：林子菌 APP 每日自动签到、金币钻石查询
 
 环境变量说明:
-抓安卓林子菌 APP 端签到请求的cookie、User-Agent、Body、请求链接的token、app_version、android_shell填到环境变量'YHB_COOKIE'里，多账号#连接或者新建
+抓安卓林子菌 APP 端签到请求的cookie、User-Agent、启动时init_app请求Body、请求链接的token、app_version、android_shell填到环境变量'YHB_COOKIE'里，多账号#连接或者新建
 变量名: YHB_COOKIE
 变量值格式:
 Cookie值@User-Agent@init_app的Body@SMZ_TOKEN@SMZ_APP_VERSION@SMZ_ANDROID_SHELL
@@ -17,6 +17,7 @@ Cookie值@User-Agent@init_app的Body@SMZ_TOKEN@SMZ_APP_VERSION@SMZ_ANDROID_SHELL
 
 示例:
 laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&username=***&password=***&device_name=***@app***@10.2.01@15
+laravel_session_cordova=***@Mozilla/5.0 (Linux; Android 16...)@uuid=***&username=***&password=***&device_name=***@app***
 
 Date: 2026/12/16
 cron: 1 0 * * *
