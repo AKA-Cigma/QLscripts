@@ -10,7 +10,7 @@ Author: Gemini & AKA-Cigma
 抓安卓林子菌 APP 端签到请求的cookie、User-Agent、Body、请求链接的token、app_version、android_shell填到环境变量'YHB_COOKIE'里，多账号#连接或者新建
 变量名: YHB_COOKIE
 变量值格式:
-Cookie值@User-Agent@Body参数@SMZ_TOKEN@SMZ_APP_VERSION@SMZ_ANDROID_SHELL
+Cookie值@User-Agent@Body参数@SMZ_TOKEN@SMZ_APP_VERSION@SMZ_ANDROID_SHELL@init_app的Body
 - 前 4 项（Cookie、User-Agent、Body、SMZ_TOKEN）为必填
 - 第 5 项 SMZ_APP_VERSION 可选，留空或省略时默认使用 10.2.01
 - 第 6 项 SMZ_ANDROID_SHELL 可选，留空或省略时默认使用 15
@@ -47,6 +47,7 @@ except Exception:
 
 ENV_COOKIES_KEY = "YHB_COOKIE"
 BASE_FULI_URL = "https://www.smlinzi.com/sml-app/get_fuli"
+BASE_INIT_URL = "https://www.smlinzi.com/sml-app/init_app"
 DEFAULT_LANG = "cn"
 DEFAULT_APP_VERSION = "10.2.01"
 DEFAULT_ANDROID_SHELL = "15"
@@ -172,6 +173,7 @@ def get_accounts() -> List[Dict[str, str]]:
         token_str = parts[3].strip()
         app_version_str = parts[4].strip() if len(parts) > 4 and parts[4].strip() else DEFAULT_APP_VERSION
         android_shell_str = parts[5].strip() if len(parts) > 5 and parts[5].strip() else DEFAULT_ANDROID_SHELL
+        init_body_str = parts[6].strip() if len(parts) > 6 else ""  # 可选: init_app 登录 Body, 用于 Cookie 续期
 
         if not cookie_str or not ua_str or not body_str or not token_str:
             logger.error(
@@ -186,6 +188,7 @@ def get_accounts() -> List[Dict[str, str]]:
             "token": token_str,
             "app_version": app_version_str,
             "android_shell": android_shell_str,
+            "init_body": init_body_str,
         })
 
     logger.info(f"已成功解析并校验环境变量，共发现 {len(accounts)} 个格式正确的账号。")
@@ -221,6 +224,28 @@ def do_checkin(account: Dict[str, str], index: int = 1) -> Dict[str, Any]:
         if part.strip().startswith('laravel_session_cordova=')
     ) or cookie
     headers["user-agent"] = account["ua"]
+
+    # Cookie 续期: 先调 init_app 重新登录, 合并服务器下发的 Set-Cookie
+    init_body = account.get("init_body") or (account["body"] if "username=" in account["body"] and "password=" in account["body"] else "")
+    if init_body:
+        try:
+            init_url = f"{BASE_INIT_URL}?{urlencode({'token': account['token'], 'app_version': account['app_version'], 'lang': DEFAULT_LANG, 'android_shell': account['android_shell']})}"
+            r = session.post(init_url, headers=headers, data=init_body, timeout=15)
+            new_cookie = _merge_cookie(cookie, session)
+            if new_cookie != cookie:
+                cookie = new_cookie
+                headers["cookie"] = '; '.join(
+                    part.strip() for part in cookie.split(';')
+                    if part.strip().startswith('laravel_session_cordova=')
+                ) or cookie
+                _save_cookie(index, account["cookie"], cookie)
+                logger.info(f"账号{index} init_app 续期完成, 已更新 Cookie")
+            else:
+                logger.info(f"账号{index} init_app 已调用, 服务器未下发新 Cookie")
+        except Exception as e:
+            logger.warning(f"账号{index} init_app 续期失败: {e}")
+    else:
+        logger.info(f"账号{index} 未配置 init_app Body, 跳过续期 (环境变量第 7 项)")
 
     url = build_request_url(account)
     body_data = account["body"]
