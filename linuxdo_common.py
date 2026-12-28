@@ -80,8 +80,15 @@ class LinuxDoClient:
             print(f"linux.do Cookie 保存失败: {type(e).__name__}", flush=True)
 
     def _make_session(self):
-        import requests
-        sess = requests.Session()
+        # connect.linux.do 有 Cloudflare 检查, 优先 curl_cffi 模拟 Chrome TLS 指纹
+        try:
+            from curl_cffi import requests as cffi_requests
+            sess = cffi_requests.Session(impersonate="chrome131")
+            print("linux.do client=curl_cffi impersonate=chrome131", flush=True)
+        except ImportError:
+            import requests
+            sess = requests.Session()
+            print("linux.do client=requests (未装 curl_cffi, 可能被 Cloudflare 403)", flush=True)
         sess.headers.update({"User-Agent": UA, "Cookie": self.cookie})
         self.session = sess
         return sess
