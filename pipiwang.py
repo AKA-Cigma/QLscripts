@@ -12,6 +12,7 @@ pipiwangcom.com 每日签到：POST /api/v1/pc/checkin（Bearer token）。
   PIPI_BASE_URL API 基址（默认 https://img.pipiwangcom.com）
   PIPI_NOTIFY   设 false 关闭推送
 """
+import base64
 import datetime
 import json
 import os
@@ -90,6 +91,18 @@ def main():
     today = datetime.datetime.now(TZ).strftime("%Y-%m-%d")
     results, success = [], 0
     for i, token in enumerate(tokens, 1):
+        # token 为 JWT 且无 refresh_token, 解析 exp 提前预警 (不回显 token)
+        try:
+            payload = token.split('.')[1]
+            payload += '=' * (-len(payload) % 4)
+            exp = json.loads(base64.urlsafe_b64decode(payload)).get('exp')
+            if exp:
+                days = (exp - datetime.datetime.now(TZ).timestamp()) / 86400
+                print(f"账号{i} token 剩余有效期 {days:.0f} 天", flush=True)
+                if days < 7:
+                    results.append(f"⚠️ 账号{i} token 将于 {days:.0f} 天后过期, 请重新登录取 pipi_pc_token")
+        except Exception:
+            pass
         st, resp = checkin(token)
         info = describe(resp)
         already = any(k in info for k in ("已签到", "已经签到", "重复"))
