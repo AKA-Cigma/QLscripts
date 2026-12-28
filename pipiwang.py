@@ -48,6 +48,7 @@ def push(title, content):
 
 # ---- token 自动续期: linux.do OAuth (token 周有效, 无 refresh_token) ----
 AUTH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipi_auth.json")
+LINUXDO_COOKIE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipi_linuxdo_cookie.json")
 JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 
 def _token_exp(token):
@@ -81,6 +82,34 @@ def _save_token(index, env_token, token):
     except Exception as e:
         print(f"token 保存失败: {type(e).__name__}", flush=True)
 
+
+def _load_linuxdo_cookie(env_cookie):
+    try:
+        with open(LINUXDO_COOKIE_FILE, encoding="utf-8") as f:
+            entry = json.load(f)
+        if entry.get("base") == hashlib.sha256(env_cookie.encode()).hexdigest()[:16] and entry.get("cookie"):
+            return entry["cookie"]
+    except Exception:
+        pass
+    return env_cookie
+
+def _save_linuxdo_cookie(env_cookie, session):
+    jar = {}
+    for part in env_cookie.split(';'):
+        if '=' in part:
+            k, v = part.split('=', 1)
+            if k.strip():
+                jar[k.strip()] = v.strip()
+    jar.update(session.cookies.get_dict())
+    cookie = '; '.join(f'{k}={v}' for k, v in jar.items())
+    try:
+        with open(LINUXDO_COOKIE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"base": hashlib.sha256(env_cookie.encode()).hexdigest()[:16], "cookie": cookie}, f)
+        os.chmod(LINUXDO_COOKIE_FILE, 0o600)
+        print("linux.do Cookie 已保存续期", flush=True)
+    except Exception as e:
+        print(f"linux.do Cookie 保存失败: {type(e).__name__}", flush=True)
+
 def renew_token_via_linuxdo(cookie):
     """用 linux.do 登录 Cookie 走 OAuth 拿新 token; 失败返回 None。"""
     try:
@@ -90,7 +119,7 @@ def renew_token_via_linuxdo(cookie):
         return None
     sess = requests.Session()
     sess.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
-                         "Cookie": cookie})
+                         "Cookie": _load_linuxdo_cookie(cookie)})
     try:
         r = sess.get(BASE + "/api/v1/auth/linuxdo/login", timeout=20)
         m = re.search(r'href="(/oauth2/approve/[^"]+)"', r.text)
@@ -98,6 +127,7 @@ def renew_token_via_linuxdo(cookie):
             print(f"续期: 授权页未找到 approve 链接 (status={r.status_code}, url={r.url[:80]})", flush=True)
             return None
         r = sess.get("https://connect.linux.do" + m.group(1), timeout=20)
+        _save_linuxdo_cookie(cookie, sess)
         # token 可能在最终 URL / Set-Cookie / 响应体
         for src in (r.url, r.headers.get("Set-Cookie", ""), r.text):
             jm = JWT_RE.search(src or "")
