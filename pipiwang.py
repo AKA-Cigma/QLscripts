@@ -11,8 +11,11 @@ pipiwangcom.com 每日签到：POST /api/v1/pc/checkin（Bearer token）。
                 浏览器登录后 F12 控制台 localStorage.getItem('pipi_pc_token') 取
   PIPI_BASE_URL API 基址（默认 https://img.pipiwangcom.com）
   PIPI_NOTIFY   设 false 关闭推送
+  PIPI_ACCOUNT  账号密码 用户名###密码, 多账号 & 分隔 (可选, token 周有效, 配了自动续期)
 """
+import base64
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -81,6 +84,66 @@ def describe(resp):
     return "，".join(parts)
 
 
+
+# ---- token 自动续期: 账号密码登录 (token 周有效, 无 refresh_token) ----
+AUTH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipi_auth.json")
+JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+
+def _token_exp(token):
+    try:
+        payload = token.split('.')[1]
+        payload += '=' * (-len(payload) % 4)
+        return json.loads(base64.urlsafe_b64decode(payload)).get('exp')
+    except Exception:
+        return None
+
+def _load_saved_token(index, env_token):
+    try:
+        with open(AUTH_FILE, encoding="utf-8") as f:
+            entry = json.load(f).get(str(index), {})
+        if entry.get("base") == hashlib.sha256(env_token.encode()).hexdigest()[:16] and entry.get("token"):
+            return entry["token"]
+    except Exception:
+        pass
+    return None
+
+def _save_token(index, env_token, token):
+    try:
+        store = {}
+        if os.path.exists(AUTH_FILE):
+            with open(AUTH_FILE, encoding="utf-8") as f:
+                store = json.load(f)
+        store[str(index)] = {"base": hashlib.sha256(env_token.encode()).hexdigest()[:16], "token": token}
+        with open(AUTH_FILE, "w", encoding="utf-8") as f:
+            json.dump(store, f)
+        os.chmod(AUTH_FILE, 0o600)
+    except Exception as e:
+        print(f"token 保存失败: {type(e).__name__}", flush=True)
+
+def renew_token_via_account(account):
+    """POST /api/v1/auth/account-login 账号密码登录拿新 token; 失败返回 None。"""
+    if "###" not in account:
+        print("PIPI_ACCOUNT 格式应为 用户名###密码", flush=True)
+        return None
+    username, password = account.split("###", 1)
+    req = urllib.request.Request(BASE + "/api/v1/auth/account-login",
+                                 data=json.dumps({"username": username, "password": password}).encode(),
+                                 method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Origin", "https://pipiwangcom.com")
+    req.add_header("Referer", "https://pipiwangcom.com/")
+    req.add_header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            body = r.read().decode("utf-8", "replace")
+            m = JWT_RE.search(body) or JWT_RE.search(r.headers.get("Set-Cookie", ""))
+            if m:
+                return m.group(0)
+            print(f"账号密码登录未找到 token (status={r.status})", flush=True)
+    except Exception as e:
+        print(f"账号密码登录异常: {type(e).__name__}", flush=True)
+    return None
+
 def main():
     tokens = [t.strip() for t in re.split(r"[&\n]+", os.environ.get("PIPI_TOKENS") or "")
               if t.strip()]
@@ -89,11 +152,31 @@ def main():
         return 1
     today = datetime.datetime.now(TZ).strftime("%Y-%m-%d")
     results, success = [], 0
-    for i, token in enumerate(tokens, 1):
+    accounts = [a.strip() for a in re.split(r"[&\n]+", os.environ.get("PIPI_ACCOUNT") or "") if a.strip()]
+    for i, env_token in enumerate(tokens, 1):
+        token = _load_saved_token(i, env_token) or env_token
+        exp = _token_exp(token)
+        account = accounts[i - 1] if i - 1 < len(accounts) else ""
+        if account and exp and exp - datetime.datetime.now(TZ).timestamp() < 2 * 86400:
+            print(f"账号{i} token 即将过期, 尝试账号密码登录续期", flush=True)
+            new_token = renew_token_via_account(account)
+            if new_token:
+                token = new_token
+                _save_token(i, env_token, token)
+                print(f"账号{i} 续期成功, 新 token 已保存", flush=True)
         st, resp = checkin(token)
         info = describe(resp)
         already = any(k in info for k in ("已签到", "已经签到", "重复"))
         ok = st == 200 and resp.get("code") in (0, 200, None) or already
+        if st == 401 and account:
+            print(f"账号{i} token 失效, 尝试账号密码登录续期后重试", flush=True)
+            new_token = renew_token_via_account(account)
+            if new_token:
+                _save_token(i, env_token, new_token)
+                st, resp = checkin(new_token)
+                info = describe(resp)
+                already = any(k in info for k in ("已签到", "已经签到", "重复"))
+                ok = st == 200 and resp.get("code") in (0, 200, None) or already
         if st == 401:
             ok, info = False, "token 已失效，请重新取 pipi_pc_token"
         success += bool(ok)
