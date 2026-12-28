@@ -11,14 +11,11 @@ pipiwangcom.com 每日签到：POST /api/v1/pc/checkin（Bearer token）。
                 浏览器登录后 F12 控制台 localStorage.getItem('pipi_pc_token') 取
   PIPI_BASE_URL API 基址（默认 https://img.pipiwangcom.com）
   PIPI_NOTIFY   设 false 关闭推送
-  PIPI_LINUXDO_COOKIE  linux.do 登录 Cookie (可选, token 周有效, 配了可自动 OAuth 续期)
 """
-import base64
 import datetime
 import json
 import os
 import re
-import hashlib
 import urllib.error
 import urllib.request
 
@@ -44,60 +41,6 @@ def push(title, content):
         except Exception as e:
             print(f"消息推送失败：{type(e).__name__}", flush=True)
 
-
-
-# ---- token 自动续期: linux.do OAuth (token 周有效, 无 refresh_token) ----
-AUTH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pipi_auth.json")
-JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
-
-def _token_exp(token):
-    try:
-        payload = token.split('.')[1]
-        payload += '=' * (-len(payload) % 4)
-        return json.loads(base64.urlsafe_b64decode(payload)).get('exp')
-    except Exception:
-        return None
-
-def _load_saved_token(index, env_token):
-    try:
-        with open(AUTH_FILE, encoding="utf-8") as f:
-            entry = json.load(f).get(str(index), {})
-        if entry.get("base") == hashlib.sha256(env_token.encode()).hexdigest()[:16] and entry.get("token"):
-            return entry["token"]
-    except Exception:
-        pass
-    return None
-
-def _save_token(index, env_token, token):
-    try:
-        store = {}
-        if os.path.exists(AUTH_FILE):
-            with open(AUTH_FILE, encoding="utf-8") as f:
-                store = json.load(f)
-        store[str(index)] = {"base": hashlib.sha256(env_token.encode()).hexdigest()[:16], "token": token}
-        with open(AUTH_FILE, "w", encoding="utf-8") as f:
-            json.dump(store, f)
-        os.chmod(AUTH_FILE, 0o600)
-    except Exception as e:
-        print(f"token 保存失败: {type(e).__name__}", flush=True)
-
-
-def renew_token_via_linuxdo(cookie):
-    """用 linux.do 登录 Cookie 走 OAuth 拿新 token; 失败返回 None。"""
-    try:
-        from linuxdo_common import LinuxDoClient
-    except ImportError:
-        print("续期需要 linuxdo_common.py 在同目录", flush=True)
-        return None
-    r = LinuxDoClient(cookie).oauth_authorize(BASE + "/api/v1/auth/linuxdo/login")
-    if r is None:
-        return None
-    for src in (r.url, r.headers.get("Set-Cookie", ""), r.text):
-        jm = JWT_RE.search(src or "")
-        if jm:
-            return jm.group(0)
-    print(f"续期: 回调未找到 token (status={r.status_code}, url={r.url[:80]})", flush=True)
-    return None
 
 def checkin(token):
     req = urllib.request.Request(BASE + "/api/v1/pc/checkin",
@@ -146,42 +89,11 @@ def main():
         return 1
     today = datetime.datetime.now(TZ).strftime("%Y-%m-%d")
     results, success = [], 0
-    linuxdo_cookie = os.environ.get("PIPI_LINUXDO_COOKIE") or os.environ.get("LINUXDO_COOKIE") or ""
-    for i, env_token in enumerate(tokens, 1):
-        token = _load_saved_token(i, env_token) or env_token
-        exp = _token_exp(token)
-        if linuxdo_cookie and exp and exp - datetime.datetime.now(TZ).timestamp() < 2 * 86400:
-            print(f"账号{i} token 即将过期, 尝试 linux.do OAuth 续期", flush=True)
-            new_token = renew_token_via_linuxdo(linuxdo_cookie)
-            if new_token:
-                token = new_token
-                _save_token(i, env_token, token)
-                print(f"账号{i} 续期成功, 新 token 已保存", flush=True)
-        # token 为 JWT 且无 refresh_token, 解析 exp 提前预警 (不回显 token)
-        try:
-            payload = token.split('.')[1]
-            payload += '=' * (-len(payload) % 4)
-            exp = json.loads(base64.urlsafe_b64decode(payload)).get('exp')
-            if exp:
-                days = (exp - datetime.datetime.now(TZ).timestamp()) / 86400
-                print(f"账号{i} token 剩余有效期 {days:.0f} 天", flush=True)
-                if days < 7:
-                    results.append(f"⚠️ 账号{i} token 将于 {days:.0f} 天后过期, 请重新登录取 pipi_pc_token")
-        except Exception:
-            pass
+    for i, token in enumerate(tokens, 1):
         st, resp = checkin(token)
         info = describe(resp)
         already = any(k in info for k in ("已签到", "已经签到", "重复"))
         ok = st == 200 and resp.get("code") in (0, 200, None) or already
-        if st == 401 and linuxdo_cookie:
-            print(f"账号{i} token 失效, 尝试 linux.do OAuth 续期后重试", flush=True)
-            new_token = renew_token_via_linuxdo(linuxdo_cookie)
-            if new_token:
-                _save_token(i, env_token, new_token)
-                st, resp = checkin(new_token)
-                info = describe(resp)
-                already = any(k in info for k in ("已签到", "已经签到", "重复"))
-                ok = st == 200 and resp.get("code") in (0, 200, None) or already
         if st == 401:
             ok, info = False, "token 已失效，请重新取 pipi_pc_token"
         success += bool(ok)
