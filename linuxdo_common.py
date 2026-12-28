@@ -27,8 +27,8 @@ import os
 import re
 
 COOKIE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linuxdo_cookie.json")
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36")
+UA = os.environ.get("LINUXDO_UA") or ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 
 def _fingerprint(cookie):
