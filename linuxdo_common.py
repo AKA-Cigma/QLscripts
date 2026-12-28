@@ -90,6 +90,10 @@ class LinuxDoClient:
             sess = requests.Session()
             print("linux.do client=requests (未装 curl_cffi, 可能被 Cloudflare 403)", flush=True)
         sess.headers.update({"User-Agent": UA, "Cookie": self.cookie})
+        proxy = os.environ.get("LINUXDO_PROXY") or ""
+        if proxy:
+            sess.proxies = {"http": proxy, "https": proxy}
+            print("linux.do 使用代理出口", flush=True)
         self.session = sess
         return sess
 
@@ -112,6 +116,7 @@ class LinuxDoClient:
             m = re.search(r'href="(/oauth2/approve/[^"]+)"', r.text)
             if not m:
                 print(f"linux.do 授权页未找到 approve 链接 (status={r.status_code}, url={r.url[:80]})", flush=True)
+                print(f"响应片段: {r.text[:200]!r}", flush=True)
                 self._save()
                 return None
             r = sess.get("https://connect.linux.do" + m.group(1), timeout=20)
