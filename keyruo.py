@@ -196,7 +196,17 @@ def history_entry(code):
 
 
 def do_redeem(code):
-    return api_call("POST", "/redeem", {"code": code})
+    # 网络异常(HTTP 0)重试 2 次; 超时可能服务端已兑换, 重试前先查历史防重复
+    st, j = api_call("POST", "/redeem", {"code": code})
+    for _ in range(2):
+        if st != 0:
+            break
+        time.sleep(5)
+        entry = history_entry(code)
+        if entry:
+            return 200, {"code": 0, "data": {"value": entry.get("value"), "type": "balance"}}
+        st, j = api_call("POST", "/redeem", {"code": code})
+    return st, j
 
 
 # ----------------------------------------------------------------------------
