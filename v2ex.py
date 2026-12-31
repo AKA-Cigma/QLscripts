@@ -181,8 +181,6 @@ for i, account in enumerate(accounts_list, start=1):
     else:
         result.append(f"获取余额异常：{data}\n")
 
-# 青龙 notify 的一言(hitokoto)请求无超时, 网络不通时会挂死数小时, 关掉
-os.environ.setdefault("HITOKOTO", "false")
 try:
     send("v2ex论坛签到",f"{''.join(result)}")
 except Exception as e:
